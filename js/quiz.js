@@ -34,6 +34,9 @@ let sectionStageMap           = {};   // 小単元ごとの正答率ステージ
 let sectionPositionMap        = {};   // 小単元ごとの順番通り出題位置 { [unit_section]: position }
 let recommendedTrialSection   = '';   // 今回のトライアルの小単元
 
+const TRIAL_TOTAL_LIMIT = 15; // おすすめトライアルの合計問題数（間違えた問題の復習を含む）
+const RETRY_MAX         = 5;  // 復習で再出題する最大問題数
+
 // ---- コイン2倍チャンス ----
 function getCoinDouble() {
   if (!currentUser) return { active: false, expiry: 0 };
@@ -658,26 +661,26 @@ function getRecommendedTrial(subject) {
 
   // 優先度0（最優先）: 1回も出題されていない問題を含む単元 → 順番通り
   for (const sec of sections) {
-    if (hasUnasked(sec)) return { ...sec, mode: 'sequential', limit: 15, level: 1 };
+    if (hasUnasked(sec)) return { ...sec, mode: 'sequential', limit: TRIAL_TOTAL_LIMIT, level: 1 };
   }
 
   // 優先度1a: 全問3回正解未達 かつ 出題2回未満の問題あり → 順番通り（全単元を先にチェック）
   for (const sec of sections) {
-    if (minCorrect(sec) < 3 && minTotal(sec) < 2) return { ...sec, mode: 'sequential', limit: 15, level: 1 };
+    if (minCorrect(sec) < 3 && minTotal(sec) < 2) return { ...sec, mode: 'sequential', limit: TRIAL_TOTAL_LIMIT, level: 1 };
   }
   // 優先度1b: 全問3回正解未達（全問2回以上出題済み）→ 苦手優先
   for (const sec of sections) {
-    if (minCorrect(sec) < 3) return { ...sec, mode: 'accuracy', limit: 20, level: 1 };
+    if (minCorrect(sec) < 3) return { ...sec, mode: 'accuracy', limit: TRIAL_TOTAL_LIMIT, level: 1 };
   }
-  // レベル2: 全問5回正解未達 → 苦手優先・20問
+  // レベル2: 全問5回正解未達 → 苦手優先
   for (const sec of sections) {
-    if (minCorrect(sec) < 5) return { ...sec, mode: 'accuracy', limit: 20, level: 2 };
+    if (minCorrect(sec) < 5) return { ...sec, mode: 'accuracy', limit: TRIAL_TOTAL_LIMIT, level: 2 };
   }
-  // レベル3: 全問6回正解未達 → 苦手優先・20問
+  // レベル3: 全問6回正解未達 → 苦手優先
   for (const sec of sections) {
-    if (minCorrect(sec) < 6) return { ...sec, mode: 'accuracy', limit: 20, level: 3 };
+    if (minCorrect(sec) < 6) return { ...sec, mode: 'accuracy', limit: TRIAL_TOTAL_LIMIT, level: 3 };
   }
-  // 全達成: 最終トライアル実施日が最も古い単元 → 苦手優先・20問
+  // 全達成: 最終トライアル実施日が最も古い単元 → 苦手優先
   const getLastTrial = sec => {
     let maxMs = 0;
     for (const q of sec.questions) {
@@ -697,7 +700,7 @@ function getRecommendedTrial(subject) {
       if (ub !== 0) return ub;
       return a.unit_section.localeCompare(b.unit_section, 'ja', { numeric: true });
     });
-    return { ...sections[0], mode: 'accuracy', limit: 20, level: 4 };
+    return { ...sections[0], mode: 'accuracy', limit: TRIAL_TOTAL_LIMIT, level: 4 };
   }
 
   return null;
@@ -775,7 +778,7 @@ function updateRecommendedTrial() {
   const stage      = getSectionStage(rec.unit_section || '');
   const thr        = getAccuracyThreshold(stage);
   const modeText   = rec.mode === 'sequential' ? '📋 順番通り' : `📉 苦手優先（目標正答率 ${thr}%）`;
-  const limitText  = rec.limit === Infinity ? `全問（${qCount}問）` : `${rec.limit}問`;
+  const limitText  = rec.limit === Infinity ? `全問（${qCount}問）` : `${rec.limit}問（復習こみ）`;
 
   document.getElementById('rec-goal').textContent    = goalTexts[rec.level] || '';
   document.getElementById('rec-unit').textContent    = rec.unit_big    || '（なし）';
@@ -889,7 +892,8 @@ function startRecommendedTrial() {
     const pos = getSectionPosition(rec.unit_section || '');
     sessionQs = buildSequentialWithPosition(questions, pos, rec.limit);
   } else {
-    sessionQs = buildSession(questions, rec.mode, rec.limit);
+    // グループ問題で上限を超えた分は切り落とす
+    sessionQs = buildSession(questions, rec.mode, rec.limit).slice(0, rec.limit);
   }
   currentIdx     = 0;
   sessionResults = [];
@@ -1493,12 +1497,22 @@ function buildRetryQuestions() {
     return a.sheetIdx - b.sheetIdx;
   });
 
-  return candidates.slice(0, 5).map(({ q }) => ({ ...q, _isRetry: true }));
+  return candidates.slice(0, RETRY_MAX).map(({ q }) => ({ ...q, _isRetry: true }));
+}
+
+// おすすめトライアル用：「出題済み＋復習予定」が合計問題数に達したら true
+// （直前の問題を間違えたときだけ、合計が1問多くなる）
+function isTrialQuotaReached() {
+  if (!isRecommendedTrialSession || isGeniusTrialSession || retryStartIdx !== -1) return false;
+  const wrongCount = new Set(sessionResults.filter(r => !r.correct).map(r => r.questionId)).size;
+  return currentIdx + Math.min(wrongCount, RETRY_MAX) >= TRIAL_TOTAL_LIMIT;
 }
 
 function nextQuestion() {
   document.getElementById('feedback-overlay').classList.remove('show');
   currentIdx++;
+  // 復習の分を空けるため、残りの新しい問題を打ち切る
+  if (isTrialQuotaReached()) sessionQs = sessionQs.slice(0, currentIdx);
   if (currentIdx >= sessionQs.length) {
     // 順番通り・苦手優先モードでまだ再出題を追加していない場合（秀才モードは除く）
     if (!isGeniusTrialSession && (currentSessionMode === 'sequential' || currentSessionMode === 'accuracy') && retryStartIdx === -1) {
