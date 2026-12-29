@@ -40,16 +40,18 @@ async function initAdmin() {
     `<option value="${u.key}">${u.icon} ${u.name}</option>`
   ).join('');
 
-  document.getElementById('dashboard-tab').innerHTML =
-    '<p style="text-align:center;padding:40px;color:var(--text-sub)">読み込み中…</p>';
-
   try {
     await Promise.all([loadQuestions(), loadProgress()]);
     renderDashboard();
     renderQuestionInfo();
   } catch(e) {
-    document.getElementById('dashboard-tab').innerHTML =
-      `<p style="text-align:center;padding:40px;color:var(--wrong)">読み込みに失敗しました<br>${e.message}</p>`;
+    // dashboard-tab ごと書き換えると成績の表示欄が消えるため、一覧の中にだけ表示する
+    document.getElementById('subject-tbody').innerHTML =
+      '<tr><td colspan="3" class="empty-msg" style="color:var(--wrong)">読み込みに失敗しました</td></tr>';
+    const msg = document.createElement('p');
+    msg.className   = 'empty-msg';
+    msg.textContent = e.message;
+    document.getElementById('weak-list').replaceChildren(msg);
   }
 }
 
