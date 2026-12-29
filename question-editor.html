@@ -690,6 +690,7 @@ async function doSaveCore() {
     const res  = await fetch(url);
     const json = await res.json();
     if (!json.ok) throw new Error(json.error || 'unknown error');
+    try { localStorage.removeItem('quiz_q_cache'); } catch(e) {}
     await loadQuestions();
     return editingId || json.id;
   } catch(e) {

@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>期末テスト 学習プランナー</title>
+<style>
+:root{
+  --bg:#f5f6fa; --panel:#fff; --ink:#1f2430; --muted:#6b7280; --line:#e4e7ef;
+  --accent:#3b6cf6; --accent-soft:#eaf0ff;
+  --ok:#15803d; --warn:#b45309; --bad:#dc2626; --test:#fff1f2; --testline:#fb7185;
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+body{margin:0;font-family:"Hiragino Sans","Yu Gothic UI","Meiryo",system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
+input,select,button{font:inherit}
+header{background:#fff;border-bottom:1px solid var(--line);padding:10px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+h1{font-size:17px;margin:0}
+.count{background:var(--test);color:#be123c;border:1px solid #fecdd3;padding:4px 12px;border-radius:999px;font-weight:700;font-size:13px}
+.tabs{display:flex;gap:3px;background:#eef0f6;padding:3px;border-radius:10px}
+.tabs button{border:0;background:transparent;padding:6px 14px;border-radius:8px;cursor:pointer;color:var(--muted)}
+.tabs button.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08);font-weight:700}
+.tools{margin-left:auto;display:flex;gap:6px}
+.btn{border:1px solid var(--line);background:#fff;padding:5px 11px;border-radius:8px;cursor:pointer;font-size:13px;color:var(--ink)}
+.btn:hover{background:#f3f5fb}
+.btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn.sm{padding:3px 8px;font-size:12px}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--muted)}
+.btn.ghost:hover{color:var(--bad);background:#fdecec}
+main{padding:16px 20px 40px}
+.calwrap{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px;align-items:start}
+@media(max-width:1050px){.calwrap{grid-template-columns:1fr}}
+.panel{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px}
+.monthbar{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.monthbar h2{font-size:19px;margin:0 6px 0 0}
+.mtabs{display:flex;gap:4px}
+.mtabs button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:3px 12px;cursor:pointer;font-size:13px}
+.mtabs button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.hint{color:var(--muted);font-size:12px;margin-left:auto}
+.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.dow{text-align:center;font-size:12px;color:var(--muted);padding:2px 0;font-weight:600}
+.dow.d0{color:var(--bad)} .dow.d6{color:#2563eb}
+.cell{background:#fff;border:1px solid var(--line);border-radius:10px;min-height:124px;padding:6px;cursor:pointer;display:flex;flex-direction:column;gap:3px;transition:border-color .12s, box-shadow .12s;min-width:0}
+.cell:hover{border-color:var(--accent);box-shadow:0 2px 10px rgba(59,108,246,.13)}
+.cell.blank{background:transparent;border:0;cursor:default;box-shadow:none}
+.cell.out{background:#fafbfd;color:#b9bec9;cursor:default}
+.cell.out:hover{border-color:var(--line);box-shadow:none}
+.cell.today{outline:2px solid var(--accent);outline-offset:-1px}
+.cell.test{background:var(--test);border-color:var(--testline)}
+.ch{display:flex;align-items:center;gap:4px;min-width:0}
+.dn{font-weight:700;font-size:14px}
+.cell.red .dn{color:var(--bad)} .cell.blue .dn{color:#2563eb}
+.note{font-size:10.5px;color:var(--muted);flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.cell.test .note{color:#be123c;font-weight:700}
+.left{font-size:11px;font-weight:700;padding:1px 6px;border-radius:999px;white-space:nowrap}
+.left.ok{background:#e7f6ec;color:var(--ok)} .left.low{background:#fff4e2;color:var(--warn)} .left.over{background:#fdecec;color:var(--bad)}
+.chip{font-size:11px;line-height:1.35;border-left:3px solid var(--c);background:color-mix(in srgb,var(--c) 9%,#fff);padding:1px 5px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip b{color:var(--c)}
+.chip .dt{color:var(--muted)}
+.more{font-size:11px;color:var(--muted)}
+.cf{margin-top:auto;font-size:10.5px;color:var(--muted)}
+/* week view */
+.wtotal{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;background:#f7f8fc;border-radius:10px;padding:8px 12px;margin-bottom:10px;font-size:13px}
+.wts{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:12px}
+.wgrid7{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+@media(max-width:900px){.wgrid7{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.wcol{background:#fff;border:1px solid var(--line);border-radius:10px;padding:7px;display:flex;flex-direction:column;gap:5px;min-width:0;min-height:420px}
+.wcol.out{background:#fafbfd;color:#b9bec9}
+.wcol.today{outline:2px solid var(--accent);outline-offset:-1px}
+.wcol.test{background:var(--test);border-color:var(--testline)}
+.wch{display:flex;align-items:baseline;gap:4px}
+.wch .dn{font-size:16px}
+.wdn{font-size:12px;color:var(--muted);font-weight:700}
+.wcol.red .dn,.wcol.red .wdn{color:var(--bad)} .wcol.blue .dn,.wcol.blue .wdn{color:#2563eb}
+.wch .left{margin-left:auto}
+.wnote{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wcol.test .wnote{color:#be123c;font-weight:700}
+.wfix{display:flex;flex-wrap:wrap;gap:3px}
+.wfix span{font-size:10.5px;background:#f1f3f9;color:var(--muted);padding:1px 6px;border-radius:5px}
+.wsum{font-size:11px;color:var(--muted);border-bottom:1px solid var(--line);padding-bottom:5px}
+.wsum b{color:var(--ink)}
+.witems{display:flex;flex-direction:column;gap:5px}
+.witem{border-left:3px solid var(--c);background:color-mix(in srgb,var(--c) 8%,#fff);border-radius:5px;padding:4px 5px}
+.wit{display:flex;gap:4px;align-items:baseline;font-size:12px;min-width:0}
+.wit b{color:var(--c);flex:none}
+.wit span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wit .wm{margin-left:auto;color:var(--muted);flex:none;font-size:11px}
+.wdet{margin-top:3px;font-size:11.5px;padding:3px 5px;background:rgba(255,255,255,.85)}
+.wedit{margin-top:auto}
+/* aside */
+.aside h3{margin:0 0 10px;font-size:15px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px}
+.stat{background:#f7f8fc;border-radius:10px;padding:8px}
+.stat .k{font-size:11px;color:var(--muted)}
+.stat .v{font-size:16px;font-weight:700;margin-top:2px}
+.seg{display:flex;background:#eef0f6;border-radius:9px;padding:3px;gap:3px;margin-bottom:8px}
+.seg button{flex:1;border:0;background:transparent;padding:5px;border-radius:7px;cursor:pointer;color:var(--muted);font-size:13px}
+.seg button.on{background:#fff;color:var(--ink);font-weight:700;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.chk{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-bottom:10px;cursor:pointer}
+.trow{margin:8px 0}
+.trow .tl{display:flex;align-items:center;gap:6px;font-size:13px}
+.trow .tl .n{font-weight:700}
+.trow .tl .h{margin-left:auto;font-variant-numeric:tabular-nums;font-weight:700}
+.trow .tl .c{color:var(--muted);font-size:11px}
+.bar{height:7px;background:#eef0f6;border-radius:99px;margin-top:4px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:99px;background:var(--c)}
+.sub{margin:4px 0 0 16px;border-left:2px solid #eef0f6;padding-left:8px}
+.sub .tl{font-size:12px}
+.sub .tl .n{font-weight:500}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none;display:inline-block}
+.empty{color:var(--muted);font-size:13px;padding:10px 0}
+/* weekly */
+.wtop{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.wtop label{display:flex;gap:6px;align-items:center;font-size:13px}
+.wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
+.wcard h3{margin:0;font-size:16px}
+.wcard.wd0 h3{color:var(--bad)} .wcard.wd6 h3{color:#2563eb}
+.wh{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.pill{font-size:11px;background:#f1f3f9;color:var(--muted);padding:2px 8px;border-radius:99px}
+h4{font-size:12px;color:var(--muted);margin:12px 0 6px;font-weight:700;letter-spacing:.02em}
+.kv{display:flex;align-items:center;gap:6px;font-size:13px}
+.inp{border:1px solid var(--line);border-radius:7px;padding:4px 7px;background:#fff;width:100%;min-width:0}
+.inp:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+.inp.num{width:64px;text-align:right}
+.frow{display:grid;grid-template-columns:minmax(0,1fr) 64px 20px 28px;gap:5px;align-items:center;margin-bottom:5px}
+.rrow{display:grid;grid-template-columns:12px 88px minmax(0,1fr) 60px 20px 28px;gap:5px;align-items:center;margin-bottom:5px}
+.unit{font-size:12px;color:var(--muted)}
+.calc{display:flex;justify-content:space-between;font-size:12.5px;background:#f7f8fc;border-radius:8px;padding:6px 9px;margin-top:6px}
+.calc b.ok{color:var(--ok)} .calc b.over{color:var(--bad)}
+/* modal */
+.overlay{position:fixed;inset:0;background:rgba(20,24,40,.38);display:flex;justify-content:center;align-items:flex-start;padding:32px 14px;overflow:auto;z-index:20}
+.overlay[hidden]{display:none}
+.modal{background:#fff;border-radius:16px;width:min(920px,100%);padding:18px 20px 20px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.mhead{display:flex;align-items:flex-start;gap:10px}
+.mdate{font-size:21px;font-weight:800}
+.tags{display:flex;gap:5px;margin-top:4px;flex-wrap:wrap}
+.tag{font-size:11px;padding:2px 8px;border-radius:99px;background:#f1f3f9;color:var(--muted)}
+.tag.t{background:var(--test);color:#be123c;font-weight:700}
+.tag.h{background:#fdecec;color:var(--bad)}
+.mnav{margin-left:auto;display:flex;gap:5px}
+.sumbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#f7f8fc;border-radius:12px;padding:10px 12px;margin:14px 0;font-size:13px}
+.sumbar .op{color:var(--muted)}
+.sumbar .box{background:#fff;border:1px solid var(--line);border-radius:8px;padding:4px 9px}
+.sumbar .box b{font-size:15px}
+.sumbar .box.res{border-color:currentColor}
+.sec{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+.sec h3{font-size:15px;margin:0 0 8px;display:flex;align-items:center;gap:8px}
+.src{font-size:11px;font-weight:500;padding:2px 8px;border-radius:99px;background:#f1f3f9;color:var(--muted)}
+.src.ov{background:#fff4e2;color:var(--warn)}
+.mf{display:grid;grid-template-columns:minmax(0,260px) 70px 30px 28px;gap:6px;align-items:center;margin-bottom:5px}
+.srow{display:grid;grid-template-columns:62px 12px 86px 120px minmax(0,1fr) 62px 20px auto;gap:6px;align-items:center;padding:5px 0;border-bottom:1px dashed #eef0f6}
+.srow.del{opacity:.45}
+.srow.del .inp{text-decoration:line-through}
+.kind{font-size:10.5px;padding:2px 0;border-radius:6px;text-align:center;background:var(--accent-soft);color:var(--accent);font-weight:700}
+.kind.x{background:#ecfdf3;color:var(--ok)}
+.kind.c{background:#fff4e2;color:var(--warn)}
+.acts{display:flex;gap:3px;justify-content:flex-end}
+.shead{display:grid;grid-template-columns:62px 12px 86px 120px minmax(0,1fr) 62px 20px auto;gap:6px;font-size:11px;color:var(--muted);padding-bottom:3px}
+details.copy{margin-top:10px;font-size:13px}
+details.copy summary{cursor:pointer;color:var(--accent)}
+details.copy .cbody{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;background:#f7f8fc;padding:10px;border-radius:10px}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#1f2430;color:#fff;padding:9px 18px;border-radius:10px;font-size:13px;z-index:50;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <h1>📅 期末テスト 学習プランナー</h1>
+  <span class="count" id="count"></span>
+  <div class="tabs" id="tabs">
+    <button data-act="tab" data-tab="cal">カレンダー</button>
+    <button data-act="tab" data-tab="week">曜日ごとの設定</button>
+  </div>
+  <div class="tools">
+    <button class="btn" data-act="export">書き出し</button>
+    <button class="btn" data-act="import">読み込み</button>
+    <button class="btn" data-act="reset">サンプルに戻す</button>
+    <input type="file" id="file" accept="application/json" hidden>
+  </div>
+</header>
+<main>
+  <section id="calView" class="calwrap">
+    <div class="panel" id="cal"></div>
+    <aside class="panel aside" id="aside"></aside>
+  </section>
+  <section id="weekView" hidden></section>
+</main>
+<div class="overlay" id="overlay" hidden><div class="modal" id="modal"></div></div>
+<datalist id="subjects"></datalist>
+<div class="toast" id="toast"></div>
+<div class="overlay" id="confirm" hidden style="z-index:40;align-items:center">
+  <div class="modal" style="width:min(420px,100%)">
+    <div id="cfMsg" style="font-size:14px;line-height:1.7"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
+      <button class="btn" data-act="cfno">キャンセル</button>
+      <button class="btn primary" id="cfYes" data-act="cfyes" style="background:var(--bad);border-color:var(--bad)">OK</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ============ 基本ユーティリティ ============ */
+const KEY = 'kimatsu-planner-v1';
+const WD = ['日','月','火','水','木','金','土'];
+const WEEK_ORDER = [1,2,3,4,5,6,0];
+const HOLIDAYS = {'2027-01-01':'元日','2027-01-11':'成人の日','2027-02-11':'建国記念の日','2027-02-23':'天皇誕生日'};
+const SUBJECTS = ['国語','数学','英語','理科','地理','歴史','公民','音楽','美術','保体','技家'];
+const COLORS = {国語:'#e2556a',数学:'#3b6cf6',英語:'#8b5cf6',理科:'#0f9f7a',地理:'#e08a1e',歴史:'#b7791f',公民:'#a16207',音楽:'#db2777',美術:'#0891b2',保体:'#65a30d',技家:'#64748b'};
+const subjColor = s => { if (COLORS[s]) return COLORS[s]; let h = 0; for (const c of (s||'')) h = (h*31 + c.charCodeAt(0)) % 360; return `hsl(${h} 50% 46%)`; };
+const uid = () => Math.random().toString(36).slice(2,9);
+const pad = n => String(n).padStart(2,'0');
+const fmt = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parse = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y,m-1,d); };
+const addDays = (s,n) => { const d = parse(s); d.setDate(d.getDate()+n); return fmt(d); };
+const wdOf = s => parse(s).getDay();
+const md = s => { const d = parse(s); return `${d.getMonth()+1}/${d.getDate()}`; };
+function* days(a,b){ for (let s=a; s<=b; s=addDays(s,1)) yield s; }
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fH = h => { const r = Math.round(h*10)/10; return `${r}h`; };
+const fHM = h => fMin(h*60);
+const fMin = m => { m = Math.round(m); const h = Math.floor(Math.abs(m)/60), r = Math.abs(m)%60, sg = m<0?'−':''; return sg + (h ? `${h}時間` : '') + (r || !h ? `${r}分` : ''); };
+const TODAY = fmt(new Date());
+const $ = s => document.querySelector(s);
+
+/* ============ サンプルデータ ============ */
+function sample(){
+  const F = (name,hours) => ({id:uid(), name, hours});
+  const meal = () => F('食事・風呂', 2.5);
+  const weekly = {
+    1:{active:16, fixed:[F('学校',8), F('部活',2), meal()]},
+    2:{active:16, fixed:[F('学校',8), F('部活',2), meal()]},
+    3:{active:16, fixed:[F('学校',8), F('塾',2.5), meal()]},
+    4:{active:16, fixed:[F('学校',8), F('部活',2), meal()]},
+    5:{active:16, fixed:[F('学校',8), F('部活',2), meal()]},
+    6:{active:16, fixed:[F('部活',3), F('塾',2.5), meal()]},
+    0:{active:16, fixed:[F('家族・自由時間',3), meal()]},
+  };
+  const R = (weekday,subject,content,minutes) => ({id:uid(), weekday, subject, content, minutes});
+  const geoTue = R(2,'地理','問題作り',30);
+  const mathMon = R(1,'数学','ワーク',45);
+  const rules = [
+    mathMon, R(1,'英語','単語',20),
+    geoTue, R(2,'国語','漢字',20),
+    R(3,'英語','教科書音読',30), R(3,'理科','まとめノート',30),
+    R(4,'数学','ワーク',45), R(4,'歴史','年号暗記',20),
+    R(5,'理科','問題集',40), R(5,'英語','単語',20),
+    R(6,'数学','復習',60), R(6,'英語','文法',45),
+    R(0,'地理','問題作り',30), R(0,'国語','教科書読解',45), R(0,'理科','問題集',45),
+  ];
+  const s = {
+    settings:{start:'2026-12-12', testStart:'2027-02-24', testEnd:'2027-02-26'},
+    weekly, rules, dayFixed:{}, dayStudy:{}, notes:{}
+  };
+  const setFix = (d, items, note) => { s.dayFixed[d] = {active:16, items}; if (note) s.notes[d] = note; };
+  // 終業式
+  setFix('2026-12-24', [F('学校（終業式）',4), F('部活',2), meal()], '終業式');
+  // 冬休み
+  for (const d of days('2026-12-25','2027-01-07')){
+    const w = wdOf(d);
+    const items = w===0 ? [F('家族・自由時間',3), meal()]
+               : w===6 ? [F('冬期講習',3), meal()]
+               : w===3 ? [F('部活',3), F('冬期講習',3), meal()]
+               : [F('部活',3), meal()];
+    setFix(d, items, '冬休み');
+  }
+  setFix('2026-12-31', [F('大掃除・年末の準備',4), meal()], '大晦日');
+  setFix('2027-01-01', [F('初詣・親戚の集まり',6), meal()], '');
+  setFix('2027-01-02', [F('親戚の集まり',5), meal()], '冬休み');
+  setFix('2027-01-03', [F('家族・自由時間',3), meal()], '冬休み');
+  // 祝日
+  setFix('2027-01-11', [F('部活',3), meal()], '');
+  setFix('2027-02-11', [F('部活',3), meal()], '');
+  // 部活停止期間（テスト1週間前）
+  for (const d of days('2027-02-17','2027-02-23')){
+    s.notes[d] = '部活停止';
+    const base = weekly[wdOf(d)].fixed.filter(x => x.name !== '部活').map(x => ({...x, id:uid()}));
+    if (d === '2027-02-23') setFix(d, [meal()], '部活停止');
+    else if (weekly[wdOf(d)].fixed.some(x => x.name === '部活')) setFix(d, base, '部活停止');
+  }
+  // テスト
+  for (const d of days('2027-02-24','2027-02-26')) setFix(d, [F('学校（テスト）',5), meal()], '期末テスト');
+
+  // 勉強の個別設定
+  const ds = d => (s.dayStudy[d] ??= {ov:{}, extra:[]});
+  const geoDetail = {
+    '2026-12-15':'九州地方','2026-12-22':'中国・四国地方','2027-01-05':'近畿地方','2027-01-12':'中部地方',
+    '2027-01-19':'関東地方','2027-01-26':'東北地方','2027-02-02':'北海道地方','2027-02-09':'日本の諸地域 まとめ',
+    '2027-02-16':'前日の復習＋苦手な地方','2027-02-23':'総まとめ問題'
+  };
+  for (const [d,t] of Object.entries(geoDetail)) ds(d).ov[geoTue.id] = {detail:t};
+  ds('2027-01-19').ov[geoTue.id].minutes = 45;      // この日だけ45分に変更
+  ds('2026-12-29').ov[geoTue.id] = {del:true};      // 年末なので削除
+  ds('2026-12-14').ov[mathMon.id] = {detail:'連立方程式 p.30〜35'};
+  ds('2026-12-21').ov[mathMon.id] = {detail:'一次関数 p.40〜45'};
+  ds('2026-12-26').extra.push({id:uid(), subject:'数学', content:'総復習', detail:'2学期期末の解き直し', minutes:90});
+  // テスト期間中は毎週の項目を外し、翌日の科目の最終確認に
+  for (const d of days('2027-02-24','2027-02-26')){
+    for (const r of rules) if (r.weekday === wdOf(d)) ds(d).ov[r.id] = {del:true};
+  }
+  ds('2027-02-24').extra.push({id:uid(), subject:'理科', content:'最終確認', detail:'翌日の科目', minutes:60});
+  ds('2027-02-24').extra.push({id:uid(), subject:'英語', content:'最終確認', detail:'翌日の科目', minutes:60});
+  ds('2027-02-25').extra.push({id:uid(), subject:'数学', content:'最終確認', detail:'翌日の科目', minutes:90});
+  return s;
+}
+
+/* ============ 状態 ============ */
+let S = load();
+let view = {tab:'cal', cal:'month', month:null, week:null, mode:'subject', future:false};
+let openDay = null;
+function load(){ try { const t = localStorage.getItem(KEY); if (t) return JSON.parse(t); } catch(e){} return sample(); }
+let warned = false;
+function save(){
+  try { localStorage.setItem(KEY, JSON.stringify(S)); }
+  catch(e){ if (!warned){ warned = true; setTimeout(() => toast('この環境では自動保存できません。「書き出し」で保存してください'), 0); } }
+}
+const planEnd = () => S.settings.testEnd;
+const inRange = d => d >= S.settings.start && d <= planEnd();
+const isTest = d => d >= S.settings.testStart && d <= S.settings.testEnd;
+
+/* ============ 計算 ============ */
+function fixedOf(d){
+  const o = S.dayFixed[d];
+  if (o) return {active:o.active, items:o.items, over:true};
+  const w = S.weekly[wdOf(d)];
+  return {active:w.active, items:w.fixed, over:false};
+}
+function dayS(d){ const x = (S.dayStudy[d] ??= {}); x.ov ??= {}; x.extra ??= []; return x; }
+function studyOf(d){
+  const w = wdOf(d), day = S.dayStudy[d] || {}, ov = day.ov || {}, out = [];
+  for (const r of S.rules){
+    if (r.weekday !== w) continue;
+    const o = ov[r.id] || {};
+    out.push({kind:'rule', id:r.id, subject:o.subject ?? r.subject, content:o.content ?? r.content,
+      minutes:o.minutes ?? r.minutes, detail:o.detail || '', deleted:!!o.del,
+      changed:o.subject!=null || o.content!=null || o.minutes!=null});
+  }
+  for (const e of (day.extra || [])) out.push({kind:'extra', ...e});
+  return out;
+}
+function dayInfo(d){
+  const f = fixedOf(d);
+  const fixedH = f.items.reduce((a,b) => a + (+b.hours || 0), 0);
+  const all = studyOf(d), items = all.filter(x => !x.deleted);
+  const studyMin = items.reduce((a,b) => a + (+b.minutes || 0), 0);
+  const avail = f.active - fixedH;
+  return {active:f.active, over:f.over, fixedItems:f.items, fixedH, avail, all, items, studyMin, left: avail - studyMin/60};
+}
+const leftClass = l => l < 0 ? 'over' : l < 1 ? 'low' : 'ok';
+function ensureOv(d){
+  if (!S.dayFixed[d]){ const w = S.weekly[wdOf(d)]; S.dayFixed[d] = {active:w.active, items:w.fixed.map(x => ({...x, id:uid()}))}; }
+  return S.dayFixed[d];
+}
+function monthList(){
+  const out = []; let d = parse(S.settings.start); d.setDate(1);
+  const e = parse(planEnd());
+  while (d <= e){ out.push(`${d.getFullYear()}-${pad(d.getMonth()+1)}`); d.setMonth(d.getMonth()+1); }
+  return out;
+}
+
+/* ============ 描画 ============ */
+function render(){
+  const ae = document.activeElement; let sel = null;
+  if (ae && ae.dataset && ae.dataset.f)
+    sel = ['f','i','k','w','id','d'].filter(k => ae.dataset[k] != null).map(k => `[data-${k}="${CSS.escape(ae.dataset[k])}"]`).join('');
+  renderHeader(); renderCal(); renderAside(); renderWeekly(); renderDay();
+  if (sel){ const el = document.querySelector(sel); if (el) el.focus(); }
+}
+
+function renderHeader(){
+  const n = Math.round((parse(S.settings.testStart) - parse(TODAY)) / 864e5);
+  $('#count').textContent = n > 0 ? `テスト（${md(S.settings.testStart)}〜${md(S.settings.testEnd)}）まで あと ${n} 日`
+    : n === 0 ? 'テスト初日です！' : 'テスト期間終了';
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === view.tab));
+  $('#calView').hidden = view.tab !== 'cal';
+  $('#weekView').hidden = view.tab !== 'week';
+  const used = new Set([...SUBJECTS, ...S.rules.map(r => r.subject)]);
+  $('#subjects').innerHTML = [...used].filter(Boolean).map(s => `<option value="${esc(s)}">`).join('');
+}
+
+const weekOf = d => addDays(d, -wdOf(d));   // その週の日曜日
+const calSwitch = () => `<div class="seg" style="margin:0;width:auto"><button data-act="calmode" data-v="month" class="${view.cal==='month'?'on':''}" style="padding:4px 14px">月</button><button data-act="calmode" data-v="week" class="${view.cal==='week'?'on':''}" style="padding:4px 14px">週</button></div>`;
+
+function renderCal(){
+  if (view.cal === 'week') return renderWeekCal();
+  const months = monthList();
+  if (!view.month || !months.includes(view.month)){
+    const t = TODAY.slice(0,7); view.month = months.includes(t) ? t : months[0];
+  }
+  const [y,m] = view.month.split('-').map(Number);
+  const startPad = new Date(y,m-1,1).getDay(), last = new Date(y,m,0).getDate();
+  const idx = months.indexOf(view.month);
+  let h = `<div class="monthbar">${calSwitch()}
+    <button class="btn sm" data-act="mprev" ${idx<=0?'disabled':''}>‹</button>
+    <h2>${y}年 ${m}月</h2>
+    <button class="btn sm" data-act="mnext" ${idx>=months.length-1?'disabled':''}>›</button>
+    <div class="mtabs">${months.map(x => `<button data-act="month" data-m="${x}" class="${x===view.month?'on':''}">${+x.slice(5)}月</button>`).join('')}</div>
+    <span class="hint">日付をクリックすると、その日の予定を編集できます</span></div>
+    <div class="grid">${WD.map((w,i) => `<div class="dow d${i}">${w}</div>`).join('')}`;
+  for (let i=0; i<startPad; i++) h += '<div class="cell blank"></div>';
+  for (let dd=1; dd<=last; dd++) h += cellHTML(`${y}-${pad(m)}-${pad(dd)}`);
+  h += '</div>';
+  $('#cal').innerHTML = h;
+}
+
+function renderWeekCal(){
+  const first = weekOf(S.settings.start), lastW = weekOf(planEnd());
+  if (!view.week || view.week < first || view.week > lastW){
+    const t = weekOf(TODAY); view.week = (t >= first && t <= lastW) ? t : first;
+  }
+  const ws = view.week, we = addDays(ws, 6);
+  const sY = parse(ws).getFullYear(), eY = parse(we).getFullYear();
+  // 週の合計
+  const bySub = {}; let wTotal = 0, wAvail = 0;
+  const cols = [];
+  for (const d of days(ws, we)){
+    if (!inRange(d)){ cols.push(`<div class="wcol out"><div class="wch"><span class="dn">${md(d)}</span><span class="wdn">${WD[wdOf(d)]}</span></div><div class="empty">期間外</div></div>`); continue; }
+    const info = dayInfo(d), w = wdOf(d), hol = HOLIDAYS[d], l = info.left;
+    wAvail += Math.max(0, info.avail);
+    for (const it of info.items){ bySub[it.subject || '（科目なし）'] = (bySub[it.subject || '（科目なし）'] || 0) + (+it.minutes || 0); wTotal += +it.minutes || 0; }
+    const note = [hol, S.notes[d]].filter(Boolean).join('・');
+    const cls = ['wcol', (w===0||hol)?'red':w===6?'blue':'', d===TODAY?'today':'', isTest(d)?'test':''].join(' ');
+    const items = info.items.map(it => {
+      const k = `${it.kind}:${it.id}`, c = subjColor(it.subject);
+      return `<div class="witem" style="--c:${c}">
+        <div class="wit"><b>${esc(it.subject)}</b><span>${esc(it.content)}</span><span class="wm">${it.minutes}分</span></div>
+        <input class="inp wdet" data-f="wdetail" data-d="${d}" data-k="${k}" value="${esc(it.detail || '')}" placeholder="詳細を入力"></div>`;
+    }).join('') || '<div class="empty">勉強項目なし</div>';
+    cols.push(`<div class="${cls}">
+      <div class="wch"><span class="dn">${md(d)}</span><span class="wdn">${WD[w]}</span>
+        <span class="left ${leftClass(l)}">${l<0?'超過 '+fH(-l):'残 '+fH(l)}</span></div>
+      <div class="wnote">${esc(note) || '&nbsp;'}</div>
+      <div class="wfix">${info.fixedItems.map(x => `<span>${esc(x.name)} ${x.hours}h</span>`).join('') || '<span>固定予定なし</span>'}</div>
+      <div class="wsum">使える <b>${fH(info.avail)}</b> ／ 勉強 <b>${fMin(info.studyMin)}</b></div>
+      <div class="witems">${items}</div>
+      <button class="btn sm wedit" data-act="open" data-d="${d}">この日を編集</button>
+    </div>`);
+  }
+  const subs = Object.entries(bySub).sort((a,b) => b[1]-a[1]);
+  $('#cal').innerHTML = `<div class="monthbar">${calSwitch()}
+      <button class="btn sm" data-act="wprev" ${ws<=first?'disabled':''}>‹ 前の週</button>
+      <h2>${sY}年 ${md(ws)}（日）〜 ${eY!==sY?eY+'年 ':''}${md(we)}（土）</h2>
+      <button class="btn sm" data-act="wnext" ${ws>=lastW?'disabled':''}>次の週 ›</button>
+      <button class="btn sm" data-act="wtoday">今週</button>
+      <span class="hint">詳細はここで直接入力できます。削除・時間変更は「この日を編集」から</span></div>
+    <div class="wtotal"><span>この週の勉強 <b>${fMin(wTotal)}</b> ／ 使える時間 ${fH(wAvail)}</span>
+      ${subs.map(([s,m]) => `<span class="wts" style="--c:${subjColor(s)}"><i class="dot"></i>${esc(s)} ${fMin(m)}</span>`).join('')}</div>
+    <div class="wgrid7">${cols.join('')}</div>`;
+}
+
+function cellHTML(d){
+  const w = wdOf(d), hol = HOLIDAYS[d], dn = +d.slice(8);
+  const cls = ['cell', (w===0||hol)?'red':w===6?'blue':''];
+  if (!inRange(d)) return `<div class="${cls.join(' ')} out"><div class="ch"><span class="dn">${dn}</span></div></div>`;
+  if (d === TODAY) cls.push('today');
+  if (isTest(d)) cls.push('test');
+  const info = dayInfo(d);
+  const note = [hol, S.notes[d]].filter(Boolean).join('・');
+  const MAX = 4;
+  const chips = info.items.slice(0,MAX).map(it => {
+    const c = subjColor(it.subject);
+    const title = `${it.subject} ${it.content} ${it.minutes}分${it.detail ? '：' + it.detail : ''}`;
+    return `<div class="chip" style="--c:${c}" title="${esc(title)}"><b>${esc(it.subject)}</b> ${esc(it.content)} ${it.minutes}分${it.detail ? ` <span class="dt">${esc(it.detail)}</span>` : ''}</div>`;
+  }).join('');
+  const more = info.items.length > MAX ? `<div class="more">ほか ${info.items.length-MAX} 件</div>` : '';
+  const l = info.left;
+  return `<div class="${cls.join(' ')}" data-act="open" data-d="${d}">
+    <div class="ch"><span class="dn">${dn}</span><span class="note" title="${esc(note)}">${esc(note)}</span>
+      <span class="left ${leftClass(l)}" title="勉強を入れた後に残っている時間">${l<0?'超過 '+fH(-l):'残 '+fH(l)}</span></div>
+    ${chips}${more}
+    <div class="cf">勉強 ${fMin(info.studyMin)} ／ 使える ${fH(info.avail)}</div></div>`;
+}
+
+function renderAside(){
+  const bySub = {}; let total = 0, availSum = 0, leftSum = 0, overDays = 0;
+  for (const d of days(S.settings.start, planEnd())){
+    if (view.future && d < TODAY) continue;
+    const info = dayInfo(d);
+    availSum += Math.max(0, info.avail);
+    if (info.left < 0) overDays++; else leftSum += info.left;
+    for (const it of info.items){
+      const s = it.subject || '（科目なし）', c = it.content || '（内容なし）';
+      const o = (bySub[s] ??= {min:0, n:0, contents:{}});
+      o.min += +it.minutes || 0; o.n++;
+      const oc = (o.contents[c] ??= {min:0, n:0}); oc.min += +it.minutes || 0; oc.n++;
+      total += +it.minutes || 0;
+    }
+  }
+  const subs = Object.entries(bySub).sort((a,b) => b[1].min - a[1].min);
+  const maxMin = Math.max(1, ...subs.map(x => x[1].min));
+  let list = subs.map(([s,o]) => {
+    const c = subjColor(s);
+    let sub = '';
+    if (view.mode === 'content'){
+      const cs = Object.entries(o.contents).sort((a,b) => b[1].min - a[1].min);
+      sub = `<div class="sub">${cs.map(([cn,co]) => `<div class="trow" style="--c:${c}"><div class="tl"><span class="n">${esc(cn)}</span><span class="c">${co.n}回</span><span class="h">${fMin(co.min)}</span></div>
+        <div class="bar"><i style="width:${co.min/maxMin*100}%;opacity:.6"></i></div></div>`).join('')}</div>`;
+    }
+    return `<div class="trow" style="--c:${c}"><div class="tl"><span class="dot"></span><span class="n">${esc(s)}</span><span class="c">${o.n}回</span><span class="h">${fMin(o.min)}</span></div>
+      <div class="bar"><i style="width:${o.min/maxMin*100}%"></i></div>${sub}</div>`;
+  }).join('');
+  if (!subs.length) list = '<div class="empty">まだ勉強項目がありません。</div>';
+  $('#aside').innerHTML = `<h3>集計（${md(view.future && TODAY > S.settings.start ? TODAY : S.settings.start)}〜${md(planEnd())}）</h3>
+    <div class="stats">
+      <div class="stat"><div class="k">勉強予定の合計</div><div class="v">${fH(total/60)}</div></div>
+      <div class="stat"><div class="k">勉強に使える時間</div><div class="v">${fH(availSum)}</div></div>
+      <div class="stat"><div class="k">まだ空いている</div><div class="v">${fH(leftSum)}</div></div>
+    </div>
+    ${overDays ? `<div class="empty" style="color:var(--bad);padding:0 0 8px">⚠ 時間オーバーの日が ${overDays} 日あります</div>` : ''}
+    <div class="seg"><button data-act="mode" data-v="subject" class="${view.mode==='subject'?'on':''}">科目ごと</button><button data-act="mode" data-v="content" class="${view.mode==='content'?'on':''}">科目＋勉強内容</button></div>
+    <label class="chk"><input type="checkbox" data-act="future" ${view.future?'checked':''}> 今日以降だけを集計</label>
+    ${list}`;
+}
+
+function renderWeekly(){
+  if (view.tab !== 'week') return;
+  const cnt = {}; for (const d of days(S.settings.start, planEnd())) cnt[wdOf(d)] = (cnt[wdOf(d)]||0) + 1;
+  const st = S.settings;
+  let h = `<div class="panel wtop">
+    <label>計画の開始日 <input type="date" class="inp" style="width:auto" data-f="start" value="${st.start}"></label>
+    <label>テスト期間 <input type="date" class="inp" style="width:auto" data-f="testStart" value="${st.testStart}"> 〜 <input type="date" class="inp" style="width:auto" data-f="testEnd" value="${st.testEnd}"></label>
+    <span class="hint">ここで決めた内容が、毎週その曜日に入ります。特定の日だけ変えたいときはカレンダーの日付から。</span>
+  </div><div class="wgrid">`;
+  for (const w of WEEK_ORDER){
+    const c = S.weekly[w];
+    const fixedH = c.fixed.reduce((a,b) => a + (+b.hours||0), 0), avail = c.active - fixedH;
+    const rules = S.rules.filter(r => r.weekday === w);
+    const studyMin = rules.reduce((a,b) => a + (+b.minutes||0), 0), left = avail - studyMin/60;
+    h += `<div class="panel wcard wd${w}">
+      <div class="wh"><h3>${WD[w]}曜日</h3><span class="pill">期間中 ${cnt[w]||0} 日</span></div>
+      <div class="kv">起きている時間 <input type="number" step="0.5" min="0" class="inp num" data-f="wactive" data-w="${w}" value="${c.active}"><span class="unit">時間（起床〜就寝）</span></div>
+      <h4>固定予定（自宅での勉強以外）</h4>
+      ${c.fixed.map((x,i) => `<div class="frow">
+        <input class="inp" data-f="wfname" data-w="${w}" data-i="${i}" value="${esc(x.name)}" placeholder="例：部活">
+        <input type="number" step="0.25" min="0" class="inp num" data-f="wfhours" data-w="${w}" data-i="${i}" value="${x.hours}"><span class="unit">h</span>
+        <button class="btn ghost sm" data-act="wfdel" data-w="${w}" data-i="${i}" title="削除">✕</button></div>`).join('')}
+      <button class="btn sm" data-act="wfadd" data-w="${w}">＋ 固定予定を追加</button>
+      <div class="calc"><span>勉強に使える時間</span><b>${fH(avail)}</b></div>
+      <h4>毎週の勉強項目（科目・勉強内容・時間）</h4>
+      ${rules.map(r => `<div class="rrow">
+        <span class="dot" style="--c:${subjColor(r.subject)}"></span>
+        <input class="inp" list="subjects" data-f="rsubject" data-id="${r.id}" value="${esc(r.subject)}" placeholder="科目">
+        <input class="inp" data-f="rcontent" data-id="${r.id}" value="${esc(r.content)}" placeholder="勉強内容">
+        <input type="number" step="5" min="0" class="inp num" style="width:60px" data-f="rminutes" data-id="${r.id}" value="${r.minutes}"><span class="unit">分</span>
+        <button class="btn ghost sm" data-act="rdel" data-id="${r.id}" title="削除">✕</button></div>`).join('') || '<div class="empty">勉強項目なし</div>'}
+      <button class="btn sm" data-act="radd" data-w="${w}">＋ 勉強項目を追加</button>
+      <div class="calc"><span>勉強 ${fMin(studyMin)} を入れた後の残り</span><b class="${left<0?'over':'ok'}">${left<0?'超過 '+fH(-left):fH(left)}</b></div>
+    </div>`;
+  }
+  $('#weekView').innerHTML = h + '</div>';
+}
+
+function renderDay(){
+  const ov = $('#overlay');
+  if (!openDay){ ov.hidden = true; return; }
+  ov.hidden = false;
+  const d = openDay, w = wdOf(d), info = dayInfo(d), dt = parse(d);
+  const tags = [];
+  if (HOLIDAYS[d]) tags.push(`<span class="tag h">${HOLIDAYS[d]}</span>`);
+  if (isTest(d)) tags.push('<span class="tag t">期末テスト</span>');
+  const l = info.left;
+  const rows = info.all.map(it => {
+    const k = `${it.kind}:${it.id}`;
+    const kind = it.kind === 'extra' ? '<span class="kind x">この日だけ</span>'
+      : it.changed ? `<span class="kind c" title="毎週${WD[w]}曜の項目を、この日だけ変更しています">毎週・変更</span>` : `<span class="kind">毎週${WD[w]}</span>`;
+    const dis = it.deleted ? 'disabled' : '';
+    let acts = '';
+    if (it.kind === 'rule' && it.deleted) acts = `<button class="btn sm" data-act="srestore" data-k="${k}">元に戻す</button>`;
+    else {
+      if (it.kind === 'rule' && it.changed) acts += `<button class="btn sm" data-act="sreset" data-k="${k}" title="科目・内容・時間を毎週の設定に戻す">↺</button>`;
+      acts += `<button class="btn ghost sm" data-act="sdel" data-k="${k}" title="この日から削除">✕</button>`;
+    }
+    return `<div class="srow ${it.deleted?'del':''}">
+      ${kind}<span class="dot" style="--c:${subjColor(it.subject)}"></span>
+      <input class="inp" list="subjects" data-f="subject" data-k="${k}" value="${esc(it.subject)}" placeholder="科目" ${dis}>
+      <input class="inp" data-f="content" data-k="${k}" value="${esc(it.content)}" placeholder="勉強内容" ${dis}>
+      <input class="inp" data-f="detail" data-k="${k}" value="${esc(it.detail)}" placeholder="詳細（例：関東地方、前日の復習）" ${dis}>
+      <input type="number" step="5" min="0" class="inp num" style="width:62px" data-f="minutes" data-k="${k}" value="${it.minutes}" ${dis}><span class="unit">分</span>
+      <div class="acts">${acts}</div></div>`;
+  }).join('');
+  $('#modal').innerHTML = `
+    <div class="mhead">
+      <div><div class="mdate">${dt.getMonth()+1}月${dt.getDate()}日（${WD[w]}）</div><div class="tags">${tags.join('')}</div></div>
+      <div class="mnav">
+        <button class="btn sm" data-act="dprev" ${addDays(d,-1) < S.settings.start ? 'disabled' : ''}>‹ 前日</button>
+        <button class="btn sm" data-act="dnext" ${addDays(d,1) > planEnd() ? 'disabled' : ''}>翌日 ›</button>
+        <button class="btn sm" data-act="close">閉じる</button></div>
+    </div>
+    <div class="sumbar">
+      <span class="box">起きている <b>${fH(info.active)}</b></span><span class="op">−</span>
+      <span class="box">固定予定 <b>${fH(info.fixedH)}</b></span><span class="op">=</span>
+      <span class="box">勉強に使える <b>${fH(info.avail)}</b></span><span class="op">−</span>
+      <span class="box">勉強予定 <b>${fMin(info.studyMin)}</b></span><span class="op">=</span>
+      <span class="box res" style="color:var(--${l<0?'bad':l<1?'warn':'ok'})">${l<0?'超過':'残り'} <b>${fHM(Math.abs(l))}</b></span>
+    </div>
+    <div class="sec" style="border-top:0;margin-top:0;padding-top:0">
+      <h3>固定予定 <span class="src ${info.over?'ov':''}">${info.over ? 'この日だけ変更中' : `いつもの${WD[w]}曜日の設定`}</span>
+        ${info.over ? '<button class="btn sm" data-act="fresetday">曜日の設定に戻す</button>' : ''}</h3>
+      <div class="kv" style="margin-bottom:8px">メモ <input class="inp" style="max-width:260px" data-f="note" value="${esc(S.notes[d] || '')}" placeholder="例：冬休み、部活停止">
+        <span style="width:14px"></span>起きている時間 <input type="number" step="0.5" min="0" class="inp num" data-f="active" value="${info.active}"><span class="unit">h</span></div>
+      ${info.fixedItems.map((x,i) => `<div class="mf">
+        <input class="inp" data-f="fname" data-i="${i}" value="${esc(x.name)}" placeholder="予定名">
+        <input type="number" step="0.25" min="0" class="inp num" data-f="fhours" data-i="${i}" value="${x.hours}"><span class="unit">h</span>
+        <button class="btn ghost sm" data-act="fdel" data-i="${i}" title="この日の予定から削除">✕</button></div>`).join('')}
+      <button class="btn sm" data-act="fadd">＋ 予定を追加</button>
+      <details class="copy"><summary>この日の固定予定を、ほかの日にもまとめて適用する（例外的な週に）</summary>
+        <div class="cbody"><input type="date" class="inp" style="width:auto" id="cpFrom" value="${addDays(d,1) > planEnd() ? d : addDays(d,1)}"> 〜
+          <input type="date" class="inp" style="width:auto" id="cpTo" value="${addDays(d,6) > planEnd() ? planEnd() : addDays(d,6)}">
+          <label><input type="checkbox" id="cpSame"> 同じ曜日だけ</label>
+          <label><input type="checkbox" id="cpNote" checked> メモもコピー</label>
+          <button class="btn sm primary" data-act="fcopy">適用</button></div>
+      </details>
+    </div>
+    <div class="sec">
+      <h3>勉強項目</h3>
+      <div class="shead"><span>種類</span><span></span><span>科目</span><span>勉強内容</span><span>詳細</span><span>時間</span><span></span><span></span></div>
+      ${rows || '<div class="empty">この日の勉強項目はありません。</div>'}
+      <div style="margin-top:8px"><button class="btn sm" data-act="sadd">＋ この日だけの勉強項目を追加</button></div>
+    </div>`;
+}
+
+/* ============ 入力・操作 ============ */
+function setStudy(d, k, field, val){
+  const [kind,id] = k.split(':'), day = dayS(d);
+  if (kind === 'rule'){
+    const r = S.rules.find(x => x.id === id), o = (day.ov[id] ??= {});
+    if (field === 'detail'){ if (val) o.detail = val; else delete o.detail; }
+    else if (val === r[field]) delete o[field]; else o[field] = val;
+    if (!Object.keys(o).length) delete day.ov[id];
+  } else {
+    const e = day.extra.find(x => x.id === id); if (e) e[field] = val;
+  }
+}
+document.addEventListener('change', e => {
+  const t = e.target, f = t.dataset && t.dataset.f; if (!f) return;
+  const v = t.value, num = () => Math.max(0, parseFloat(v) || 0), d = openDay;
+  switch (f){
+    case 'start': if (v && v <= S.settings.testEnd) S.settings.start = v; break;
+    case 'testStart': if (v) { S.settings.testStart = v; if (S.settings.testEnd < v) S.settings.testEnd = v; } break;
+    case 'testEnd': if (v && v >= S.settings.testStart) S.settings.testEnd = v; break;
+    case 'wactive': S.weekly[t.dataset.w].active = num(); break;
+    case 'wfname': S.weekly[t.dataset.w].fixed[+t.dataset.i].name = v.trim(); break;
+    case 'wfhours': S.weekly[t.dataset.w].fixed[+t.dataset.i].hours = num(); break;
+    case 'rsubject': case 'rcontent': case 'rminutes': {
+      const r = S.rules.find(x => x.id === t.dataset.id), k = f.slice(1);
+      r[k] = k === 'minutes' ? Math.round(num()) : v.trim(); break; }
+    case 'note': if (v.trim()) S.notes[d] = v.trim(); else delete S.notes[d]; break;
+    case 'active': ensureOv(d).active = num(); break;
+    case 'fname': ensureOv(d).items[+t.dataset.i].name = v.trim(); break;
+    case 'fhours': ensureOv(d).items[+t.dataset.i].hours = num(); break;
+    case 'wdetail': setStudy(t.dataset.d, t.dataset.k, 'detail', v.trim()); break;
+    case 'subject': case 'content': case 'detail': case 'minutes':
+      setStudy(d, t.dataset.k, f, f === 'minutes' ? Math.round(num()) : v.trim()); break;
+  }
+  save(); setTimeout(render, 0);
+});
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const a = b.dataset.act, d = openDay;
+  switch (a){
+    case 'tab': view.tab = b.dataset.tab; break;
+    case 'month': view.month = b.dataset.m; break;
+    case 'mprev': case 'mnext': { const ms = monthList(); view.month = ms[ms.indexOf(view.month) + (a==='mprev'?-1:1)] || view.month; break; }
+    case 'open': openDay = b.dataset.d; break;
+    case 'close': openDay = null; break;
+    case 'dprev': openDay = addDays(d,-1); view.month = openDay.slice(0,7); view.week = weekOf(openDay); break;
+    case 'dnext': openDay = addDays(d,1); view.month = openDay.slice(0,7); view.week = weekOf(openDay); break;
+    case 'calmode': view.cal = b.dataset.v; break;
+    case 'wprev': view.week = addDays(view.week,-7); break;
+    case 'wnext': view.week = addDays(view.week,7); break;
+    case 'wtoday': view.week = weekOf(TODAY); break;
+    case 'mode': view.mode = b.dataset.v; break;
+    case 'future': view.future = b.checked; break;
+    // 固定予定（日）
+    case 'fresetday': delete S.dayFixed[d]; break;
+    case 'fadd': ensureOv(d).items.push({id:uid(), name:'', hours:1}); break;
+    case 'fdel': ensureOv(d).items.splice(+b.dataset.i, 1); break;
+    case 'fcopy': {
+      const from = $('#cpFrom').value, to = $('#cpTo').value, same = $('#cpSame').checked, note = $('#cpNote').checked;
+      if (!from || !to || from > to){ toast('期間を正しく選んでください'); return; }
+      const src = fixedOf(d); let n = 0;
+      for (const x of days(from, to)){
+        if (x === d || !inRange(x) || (same && wdOf(x) !== wdOf(d))) continue;
+        S.dayFixed[x] = {active:src.active, items:src.items.map(i => ({...i, id:uid()}))};
+        if (note){ if (S.notes[d]) S.notes[x] = S.notes[d]; else delete S.notes[x]; }
+        n++;
+      }
+      toast(`${n} 日分に適用しました`); break;
+    }
+    // 勉強（日）
+    case 'sadd': dayS(d).extra.push({id:uid(), subject:'', content:'', detail:'', minutes:30}); break;
+    case 'sdel': {
+      const [kind,id] = b.dataset.k.split(':'), day = dayS(d);
+      if (kind === 'rule') (day.ov[id] ??= {}).del = true;
+      else day.extra = day.extra.filter(x => x.id !== id);
+      break; }
+    case 'srestore': { const id = b.dataset.k.split(':')[1], o = dayS(d).ov[id]; if (o){ delete o.del; if (!Object.keys(o).length) delete dayS(d).ov[id]; } break; }
+    case 'sreset': { const id = b.dataset.k.split(':')[1], o = dayS(d).ov[id]; if (o){ delete o.subject; delete o.content; delete o.minutes; if (!Object.keys(o).length) delete dayS(d).ov[id]; } break; }
+    // 曜日設定
+    case 'wfadd': S.weekly[b.dataset.w].fixed.push({id:uid(), name:'', hours:1}); break;
+    case 'wfdel': S.weekly[b.dataset.w].fixed.splice(+b.dataset.i, 1); break;
+    case 'radd': S.rules.push({id:uid(), weekday:+b.dataset.w, subject:'', content:'', minutes:30}); break;
+    case 'rdel': {
+      const id = b.dataset.id, r = S.rules.find(x => x.id === id);
+      const del = () => {
+        S.rules = S.rules.filter(x => x.id !== id);
+        for (const day of Object.values(S.dayStudy)) if (day.ov) delete day.ov[id];
+      };
+      const used = Object.values(S.dayStudy).some(day => day.ov && day.ov[id]);
+      if (!r.subject && !r.content && !used){ del(); break; }   // 空の項目はそのまま削除
+      askConfirm(`毎週${WD[r.weekday]}曜日の「${r.subject} ${r.content}」を削除します。${used ? '日ごとに入力した詳細や変更も消えます。' : ''}`, '削除する', del);
+      return; }
+    // ツール
+    case 'export': {
+      const blob = new Blob([JSON.stringify(S, null, 2)], {type:'application/json'});
+      const a2 = document.createElement('a'); a2.href = URL.createObjectURL(blob); a2.download = `学習プラン_${TODAY}.json`; a2.click();
+      URL.revokeObjectURL(a2.href); return; }
+    case 'import': $('#file').click(); return;
+    case 'reset': askConfirm('今の内容をすべて消して、サンプルデータに戻します。', 'サンプルに戻す', () => { S = sample(); openDay = null; }); return;
+    case 'cfyes': { const fn = pendingConfirm; pendingConfirm = null; $('#confirm').hidden = true; if (fn) fn(); break; }
+    case 'cfno': pendingConfirm = null; $('#confirm').hidden = true; return;
+    default: return;
+  }
+  save(); render();
+});
+$('#overlay').addEventListener('mousedown', e => { if (e.target.id === 'overlay'){ openDay = null; render(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && openDay){ openDay = null; render(); } });
+$('#file').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const s = JSON.parse(await f.text()); if (!s.weekly || !s.rules) throw 0; S = s; save(); render(); toast('読み込みました'); }
+  catch { toast('読み込めないファイルです'); }
+  e.target.value = '';
+});
+let pendingConfirm = null;
+function askConfirm(msg, yesLabel, fn){
+  pendingConfirm = fn; $('#cfMsg').textContent = msg; $('#cfYes').textContent = yesLabel;
+  $('#confirm').hidden = false; $('#cfYes').focus();
+}
+let tt; function toast(m){ const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2000); }
+
+render();
+</script>
+</body>
+</html>
