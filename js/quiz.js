@@ -33,6 +33,7 @@ let currentGeniusSelectedIds  = [];        // 今回の秀才セッションで�
 let sectionStageMap           = {};   // 小単元ごとの正答率ステージ { [unit_section]: stage }
 let sectionPositionMap        = {};   // 小単元ごとの順番通り出題位置 { [unit_section]: position }
 let recommendedTrialSection   = '';   // 今回のトライアルの小単元
+let stoppedSections           = new Set(); // 管理者がおすすめトライアルの出題を停止した小単元
 
 const TRIAL_TOTAL_LIMIT = 15; // おすすめトライアルの合計問題数（間違えた問題の復習を含む）
 const RETRY_MAX         = 5;  // 復習で再出題する最大問題数
@@ -374,7 +375,7 @@ async function reloadQuestions() {
   const btn = document.getElementById('btn-reload-q');
   if (btn) { btn.disabled = true; btn.textContent = '⏳ 読み込み中…'; }
   try { localStorage.removeItem(Q_CACHE_KEY); } catch(e) {}
-  await loadQuestions();
+  await Promise.all([loadQuestions(), loadSectionStops()]);
   populateFilters();
   updateCountBadge();
   updateRecommendedTrial();
@@ -414,6 +415,23 @@ function saveSectionPosition(section, position) {
   }).catch(() => {});
 }
 
+// ---- おすすめトライアルの出題停止（管理画面で設定・全ユーザー共通）----
+function sectionStopKey(q) {
+  return JSON.stringify([q.subject, q.unit_big, q.unit_section].map(v => String(v || '')));
+}
+function isSectionStopped(q) {
+  return stoppedSections.has(sectionStopKey(q));
+}
+// GAS が未デプロイのときは stops がないので、今の状態を変えない
+function setStoppedSections(stops) {
+  if (Array.isArray(stops)) stoppedSections = new Set(stops.map(sectionStopKey));
+}
+async function loadSectionStops() {
+  try {
+    setStoppedSections((await apiFetch({ action: 'getSectionStops' })).stops);
+  } catch(e) {}
+}
+
 async function loadProgress() {
   try {
     const json = await apiFetch({ action: 'getUserProgress', user: currentUser.key });
@@ -436,6 +454,7 @@ async function loadProgress() {
       (json.positions || []).forEach(p => {
         sectionPositionMap[String(p.unit_section)] = Number(p.position) || 0;
       });
+      setStoppedSections(json.stops);
       return;
     }
   } catch(e) {}
@@ -445,6 +464,7 @@ async function loadProgress() {
       apiFetch({ action: 'progress',            user: currentUser.key }),
       apiFetch({ action: 'getSectionStages',    user: currentUser.key }),
       apiFetch({ action: 'getSectionPositions', user: currentUser.key }),
+      loadSectionStops(),
     ]);
     progressMap = {};
     (progJson.data || []).forEach(p => {
@@ -581,7 +601,7 @@ function isGeniusModeTurn(subject) {
 // 条件：同教科・全単元から、出題2回以上実施済みの単元のみ対象
 // 苦手7問を選抜し、各4回ずつランダムに並べる（直近3回の秀才モード出題済みは除外）
 function buildGeniusQuestions(subject) {
-  const subjectQs = allQuestions.filter(q => q.subject === subject);
+  const subjectQs = allQuestions.filter(q => q.subject === subject && !isSectionStopped(q));
 
   // 単元ごとにグループ化
   const secMap = new Map();
@@ -643,7 +663,7 @@ function getRecommendedTrial(subject) {
   if (!subject) return null;
 
   const secMap = new Map();
-  allQuestions.filter(q => q.subject === subject).forEach(q => {
+  allQuestions.filter(q => q.subject === subject && !isSectionStopped(q)).forEach(q => {
     const key = (q.unit_big || '') + '|||' + (q.unit_section || '');
     if (!secMap.has(key)) secMap.set(key, { unit_big: q.unit_big || '', unit_section: q.unit_section || '', questions: [] });
     secMap.get(key).questions.push(q);
@@ -709,7 +729,7 @@ function getRecommendedTrial(subject) {
 // 教科の全問題が minCorrect ≥ 4（milestone level 2以上）かを確認
 function isSubjectFullyAtLevel2(subject) {
   const sections = [...new Set(
-    allQuestions.filter(q => q.subject === subject && q.unit_section)
+    allQuestions.filter(q => q.subject === subject && q.unit_section && !isSectionStopped(q))
       .map(q => q.unit_section)
   )];
   if (sections.length === 0) return false;

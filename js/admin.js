@@ -91,7 +91,7 @@ function showTab(name) {
     if (btn)     btn.classList.toggle('active', t === name);
   });
   if (name === 'shop')     renderShopRequests();
-  if (name === 'settings') renderSettings();
+  if (name === 'settings') { renderSettings(); loadSectionStops(); }
 }
 
 // ---- Dashboard ----
@@ -299,6 +299,129 @@ function saveSettings() {
   setTimeout(() => {
     document.getElementById('settings-saved').style.display = 'none';
   }, 2000);
+}
+
+// ---- おすすめトライアルの出題停止（小単元ごと・全アカウント共通）----
+let stoppedSections = new Set();
+
+function sectionStopKey(q) {
+  return JSON.stringify([q.subject, q.unit_big, q.unit_section].map(v => String(v || '')));
+}
+
+function showStopMessage(text) {
+  const p = document.createElement('p');
+  p.className   = 'empty-msg';
+  p.textContent = text;
+  document.getElementById('stop-list').replaceChildren(p);
+}
+
+async function loadSectionStops() {
+  document.getElementById('stop-subject').style.display = 'none';
+  showStopMessage('読み込み中…');
+  try {
+    const [json] = await Promise.all([
+      apiFetch({ action: 'getSectionStops', _t: Date.now() }),
+      allQuestions.length ? null : loadQuestions(),
+    ]);
+    // 未デプロイの GAS は、知らない action に問題一覧を返す
+    if (!Array.isArray(json.stops)) {
+      showStopMessage(json.error
+        ? '読み込みに失敗しました：' + json.error
+        : 'この機能を使うには、新しい gas_code.txt を GAS にデプロイしてください。');
+      return;
+    }
+    stoppedSections = new Set(json.stops.map(sectionStopKey));
+    document.getElementById('stop-subject').style.display = '';
+    renderSectionStops();
+  } catch(e) {
+    showStopMessage('読み込みに失敗しました。もう一度「設定」タブを開いてください。');
+  }
+}
+
+function renderSectionStops() {
+  // 小単元ごとに問題数を数える
+  const sections = new Map();
+  allQuestions.filter(q => q.subject).forEach(q => {
+    const key = sectionStopKey(q);
+    if (!sections.has(key)) {
+      const [subject, unit_big, unit_section] = JSON.parse(key);
+      sections.set(key, { key, subject, unit_big, unit_section, count: 0 });
+    }
+    sections.get(key).count++;
+  });
+  const all = [...sections.values()];
+
+  // 教科の選択肢（停止中の数つき）
+  const sel      = document.getElementById('stop-subject');
+  const subjects = [...new Set(all.map(s => s.subject))].sort();
+  const current  = subjects.includes(sel.value) ? sel.value : subjects[0];
+  sel.replaceChildren(...subjects.map(s => {
+    const n = all.filter(x => x.subject === s && stoppedSections.has(x.key)).length;
+    return new Option(n ? `${s}（停止中 ${n}）` : s, s, false, s === current);
+  }));
+
+  if (all.length === 0) { showStopMessage('問題がありません'); return; }
+
+  const list = document.getElementById('stop-list');
+  list.replaceChildren();
+  let lastUnit = null;
+  all.filter(s => s.subject === current)
+    .sort((a, b) =>
+      a.unit_big.localeCompare(b.unit_big, 'ja', { numeric: true }) ||
+      a.unit_section.localeCompare(b.unit_section, 'ja', { numeric: true }))
+    .forEach(s => {
+      if (s.unit_big !== lastUnit) {
+        const h = document.createElement('p');
+        h.className   = 'section-title';
+        h.style.margin = '18px 0 4px';
+        h.textContent = s.unit_big || '（大単元なし）';
+        list.appendChild(h);
+        lastUnit = s.unit_big;
+      }
+      list.appendChild(buildStopRow(s));
+    });
+}
+
+function buildStopRow(s) {
+  const stopped = stoppedSections.has(s.key);
+  const row  = document.createElement('div');
+  row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)';
+
+  const name = document.createElement('div');
+  name.style.cssText = 'flex:1;min-width:0;font-size:14px;overflow-wrap:anywhere' + (stopped ? ';color:var(--text-sub)' : '');
+  name.textContent = `${s.unit_section || '（小単元なし）'}（${s.count}問）`;
+
+  const state = document.createElement('span');
+  state.style.cssText = 'font-size:12px;font-weight:700;white-space:nowrap;color:' + (stopped ? 'var(--wrong)' : 'var(--correct)');
+  state.textContent = stopped ? '停止中' : '出題中';
+
+  const btn = document.createElement('button');
+  btn.style.cssText = 'flex-shrink:0;padding:8px 14px;border:1.5px solid var(--border);border-radius:8px;background:#fff;color:var(--text);font-size:13px;font-weight:700;font-family:inherit;cursor:pointer';
+  btn.textContent = stopped ? '再開する' : '停止する';
+  btn.addEventListener('click', () => toggleSectionStop(s, !stopped, btn));
+
+  row.append(name, state, btn);
+  return row;
+}
+
+async function toggleSectionStop(s, stop, btn) {
+  btn.disabled    = true;
+  btn.textContent = '保存中…';
+  try {
+    const json = await apiFetch({
+      action:       'saveSectionStop',
+      subject:      s.subject,
+      unit_big:     s.unit_big,
+      unit_section: s.unit_section,
+      stopped:      stop ? '1' : '0',
+      _t:           Date.now(),
+    });
+    if (!json.ok) throw new Error(json.error || '保存できませんでした');
+    if (stop) stoppedSections.add(s.key); else stoppedSections.delete(s.key);
+  } catch(e) {
+    alert('保存に失敗しました。もう一度お試しください。\n' + e.message);
+  }
+  renderSectionStops();
 }
 
 // ---- Boot ----
