@@ -1239,6 +1239,34 @@ function startQuiz() {
 }
 
 // ---- Render Question ----
+// シートの画像欄は「中京機械」「中京機械.jpg」「https://…」のどれでもよい。
+// 拡張子がなければ、下の順に試して最初に見つかったものを表示する
+const IMAGES_BASE    = 'https://smolly808.github.io/study-quiz-v2/images/';
+const IMAGE_EXTS     = ['.jpg', '.png', '.jpeg', '.JPG', '.PNG', '.webp', '.gif'];
+const foundImageUrls = {}; // { シートの値: 表示できたURL }
+
+function getImageUrls(value) {
+  const v = String(value || '').trim();
+  if (!v) return [];
+  if (foundImageUrls[v]) return [foundImageUrls[v]];
+  const isUrl = /^https?:/i.test(v);
+  const url   = isUrl ? v : IMAGES_BASE + v.replace(/^\/?(images\/)?/, '');
+  const needsExt = url.startsWith(IMAGES_BASE) && !/\.(jpe?g|png|webp|gif|svg|avif|bmp)([?#].*)?$/i.test(url);
+  return needsExt ? IMAGE_EXTS.map(ext => url + ext) : [url];
+}
+
+// 画像を読み込む。どれも表示できなければ onFail を呼ぶ
+function loadImage(imgEl, value, onFail) {
+  const urls = getImageUrls(value);
+  let i = 0;
+  imgEl.onload  = () => { foundImageUrls[String(value).trim()] = urls[i]; };
+  imgEl.onerror = () => {
+    if (++i < urls.length) imgEl.src = urls[i];
+    else { imgEl.onerror = null; if (onFail) onFail(); }
+  };
+  imgEl.src = urls[0];
+}
+
 function renderQuestion() {
   answered = false;
   const q = sessionQs[currentIdx];
@@ -1271,11 +1299,11 @@ function renderQuestion() {
   }
 
   const imgEl = document.getElementById('question-img');
-  if (q.image_url) { imgEl.src = q.image_url; imgEl.style.display = 'block'; }
-  else             { imgEl.style.display = 'none'; }
+  if (getImageUrls(q.image_url).length) { loadImage(imgEl, q.image_url); imgEl.style.display = 'block'; }
+  else { imgEl.onerror = null; imgEl.style.display = 'none'; }
 
   // 解説の画像は、答えたときにすぐ出るよう先に読み込んでおく
-  if (q.explanation_image_url) new Image().src = q.explanation_image_url;
+  if (getImageUrls(q.explanation_image_url).length) loadImage(new Image(), q.explanation_image_url);
 
   const videoBtn = document.getElementById('question-video-btn');
   if (q.video_url) { videoBtn.href = q.video_url; videoBtn.style.display = 'block'; }
@@ -1654,13 +1682,18 @@ function showExplanation(q) {
   wrap.style.display = (q.explanation || (url && imgEl)) ? 'block' : 'none';
   if (!imgEl) return;
 
-  // 画像を読み込めないときは画像を隠し、解説の文字もなければ欄ごと隠す
-  imgEl.onerror = () => {
+  if (url) {
+    imgEl.style.display = 'block';
+    // 画像を読み込めないときは画像を隠し、解説の文字もなければ欄ごと隠す
+    loadImage(imgEl, url, () => {
+      imgEl.style.display = 'none';
+      if (!q.explanation) wrap.style.display = 'none';
+    });
+  } else {
+    imgEl.onerror = null;
+    imgEl.removeAttribute('src');
     imgEl.style.display = 'none';
-    if (!q.explanation) wrap.style.display = 'none';
-  };
-  if (url) { imgEl.src = url; imgEl.style.display = 'block'; }
-  else     { imgEl.removeAttribute('src'); imgEl.style.display = 'none'; }
+  }
 }
 
 // ---- Submit: Self（答えを見る） ----
