@@ -95,6 +95,18 @@
     .r-wrap input:checked + .r-dot::after { display:block; }
     .mcq-hint { font-size:12px; color:var(--text-sub); margin-bottom:10px; }
 
+    /* 穴埋め */
+    .type-group { flex-wrap:wrap; }
+    .type-btn { min-width:calc(50% - 4px); }
+    .btn-hole { width:100%; padding:12px; background:var(--primary); color:#fff; border:none;
+      border-radius:12px; font-size:15px; font-weight:800; cursor:pointer; font-family:inherit; }
+    .hole-row { display:grid; grid-template-columns:24px minmax(0,1fr) minmax(0,1.2fr) 84px; gap:8px;
+      align-items:center; padding:8px 0; border-top:1px solid var(--border); font-size:14px; }
+    .hole-row.head { border-top:none; font-size:12px; font-weight:700; color:var(--text-sub); padding:10px 0 4px; }
+    .hole-row b { color:var(--primary); }
+    .hole-row .ans { font-weight:700; overflow-wrap:anywhere; }
+    .hole-row input[type=text], .hole-row select { padding:8px; font-size:16px; }
+
     /* Edit badge */
     .edit-badge { display:flex; align-items:center; gap:8px; background:#FEF9C3;
       border:1.5px solid #F59E0B; border-radius:10px; padding:8px 14px;
@@ -237,11 +249,18 @@
         <button class="type-btn on" data-t="keyword" onclick="setType('keyword')">⌨️ キーワード</button>
         <button class="type-btn"    data-t="mcq"     onclick="setType('mcq')">🔘 4択</button>
         <button class="type-btn"    data-t="self"    onclick="setType('self')">👀 自己採点</button>
+        <button class="type-btn"    data-t="cloze"   onclick="setType('cloze')">📝 穴埋め</button>
       </div>
     </div>
     <div class="field">
       <label class="lbl">問題文</label>
-      <textarea id="f-question" rows="3" placeholder="問題文を入力…"></textarea>
+      <textarea id="f-question" rows="3" placeholder="問題文を入力…" oninput="renderCloze()"></textarea>
+    </div>
+    <div class="field" id="cloze-box" style="display:none">
+      <button type="button" class="btn-hole" onmousedown="event.preventDefault()" onclick="toggleHole()">選んだことばを穴にする</button>
+      <p class="hint">答えも入れたまま文章を書き、ことばを選んで押します。【 】の中で押すと元の文に戻ります。</p>
+      <div id="cloze-rows"></div>
+      <p class="hint">「入れかえ」を同じ組にした穴は、順番が逆でも正解になります。空欄1つを1問と数えます。</p>
     </div>
     <button class="btn-toggle" onclick="toggleExtra('ex-media')">＋ 画像・動画URL（任意）</button>
     <div class="extra-fields" id="ex-media">
@@ -328,6 +347,14 @@
     <div class="field">
       <label class="lbl">解説 <span class="opt">（任意）</span></label>
       <textarea id="f-exp" rows="3" placeholder="解説があれば入力…"></textarea>
+    </div>
+    <div class="field">
+      <label class="lbl">解説の画像ファイル名 <span class="opt">（任意）</span></label>
+      <div class="img-row">
+        <span class="img-prefix">/images/</span>
+        <input type="text" id="f-exp-img" placeholder="ファイル名.jpg" autocomplete="off">
+      </div>
+      <p class="hint">答えのあと、解説欄に表示されます</p>
     </div>
     <button class="btn-toggle" onclick="toggleExtra('ex-extra')">＋ グループID（任意）</button>
     <div class="extra-fields" id="ex-extra">
@@ -544,6 +571,18 @@ function filterList() {
 }
 
 // ──────────────────────────────────────────
+//  画像ファイル名 ⇔ URL
+// ──────────────────────────────────────────
+function toImageUrl(input) {
+  const v = input.trim();
+  return v ? (v.startsWith('http') ? v : IMAGES_BASE + v) : '';
+}
+function toImageInput(url) {
+  const v = String(url || '');
+  return v.startsWith(IMAGES_BASE) ? v.slice(IMAGES_BASE.length) : v;
+}
+
+// ──────────────────────────────────────────
 //  Edit mode
 // ──────────────────────────────────────────
 function loadEdit(id) {
@@ -567,15 +606,15 @@ function loadEdit(id) {
 
   // タイプ
   const t = String(q.type || 'keyword').toLowerCase();
-  setType(t === 'choice' ? 'mcq' : t);
+  setType(t === 'choice' ? 'mcq' : isClozeType(t) ? 'cloze' : t);
 
   // 問題文
   document.getElementById('f-question').value = q.question || '';
+  renderCloze();
 
   // 画像URL（プレフィックスを除去）
-  const imgVal = q.image_url || '';
-  document.getElementById('f-img').value = imgVal.startsWith(IMAGES_BASE)
-    ? imgVal.slice(IMAGES_BASE.length) : imgVal;
+  document.getElementById('f-img').value     = toImageInput(q.image_url);
+  document.getElementById('f-exp-img').value = toImageInput(q.explanation_image_url);
   document.getElementById('f-vid').value = q.video_url || '';
   if (q.image_url || q.video_url) openExtra('ex-media');
 
@@ -594,7 +633,7 @@ function loadEdit(id) {
     document.getElementById('f-keywords').value = q.keywords    || '';
     document.getElementById('f-kmin').value     = q.keyword_min || 1;
     document.getElementById('f-word').value     = q.word        || '';
-  } else {
+  } else if (!isClozeType(t)) {
     document.getElementById('f-ans-self').value = q.answer || '';
   }
 
@@ -625,6 +664,70 @@ function setType(t) {
   document.getElementById('card-mcq').style.display  = t === 'mcq'     ? 'block' : 'none';
   document.getElementById('card-kw').style.display   = t === 'keyword' ? 'block' : 'none';
   document.getElementById('card-self').style.display = t === 'self'    ? 'block' : 'none';
+  document.getElementById('cloze-box').style.display = t === 'cloze'   ? 'block' : 'none';
+  document.getElementById('f-question').rows = t === 'cloze' ? 8 : 3;
+  renderCloze();
+}
+
+// 「1940年、日本は【A:ドイツ】・【A:イタリア】と…【ハワイ、真珠湾】」のような文を分解する
+//   【 】=空欄、「A:」「B:」=順番が逆でもよい組、「、」=別の正解の区切り
+function parseCloze(text) {
+  const parts = [], blanks = [];
+  let last = 0;
+  for (const m of text.matchAll(/【([^【】]*)】/g)) {
+    const g       = m[1].match(/^\s*([ABab\uFF21\uFF22\uFF41\uFF42])\s*[:：]/);
+    const answers = (g ? m[1].slice(g[0].length) : m[1]).split(/[、､]/).map(a => a.trim()).filter(Boolean);
+    if (answers.length === 0) continue; // 中身のない【 】はただの文字として扱う
+    parts.push(text.slice(last, m.index), blanks.length);
+    blanks.push({ start: m.index, end: m.index + m[0].length, answers, group: g ? g[1].normalize('NFKC').toUpperCase() : '' });
+    last = m.index + m[0].length;
+  }
+  parts.push(text.slice(last));
+  return { parts, blanks };
+}
+
+function isClozeType(t) { return ['cloze', '穴埋め'].includes(String(t || '').trim().toLowerCase()); }
+function blankNo(i)     { return i < 20 ? String.fromCharCode(0x2460 + i) : `(${i + 1})`; }
+
+// 選んだことばを【 】で囲む。すでに穴の中なら元の文に戻す
+function toggleHole() {
+  const el = document.getElementById('f-question');
+  const text = el.value, a = el.selectionStart, b = el.selectionEnd;
+  const hole = parseCloze(text).blanks.find(h => a < h.end && b > h.start);
+  if (hole) {
+    el.setRangeText(hole.answers[0], hole.start, hole.end, 'select');
+  } else {
+    const word = text.slice(a, b);
+    if (!word.trim() || /[【】]/.test(word)) { toast('先に、文章の中のことばを選んでください', 'err'); return; }
+    el.setRangeText('【' + word + '】', a, b, 'end');
+  }
+  renderCloze();
+}
+
+// 穴の一覧（別の正解・入れかえの組）。設定は問題文の【 】の中に書き込む
+function renderCloze() {
+  if (curType !== 'cloze') return;
+  const { blanks } = parseCloze(g('f-question'));
+  document.getElementById('cloze-rows').innerHTML = blanks.length === 0 ? '' :
+    '<div class="hole-row head"><span></span><span>正解</span><span>別の正解</span><span>入れかえ</span></div>'
+    + blanks.map((h, i) => `
+      <div class="hole-row">
+        <b>${blankNo(i)}</b><span class="ans">${esc(h.answers[0])}</span>
+        <input type="text" value="${esc(h.answers.slice(1).join('、'))}" placeholder="、で区切る"
+               aria-label="${blankNo(i)}の別の正解" onchange="setHole(${i}, 'alt', this.value)">
+        <select aria-label="${blankNo(i)}の入れかえ" onchange="setHole(${i}, 'group', this.value)">
+          ${['', 'A', 'B'].map(v => `<option value="${v}"${v === h.group ? ' selected' : ''}>${v ? '組' + v : 'なし'}</option>`).join('')}
+        </select>
+      </div>`).join('');
+}
+function setHole(i, key, value) {
+  const el = document.getElementById('f-question');
+  const h  = parseCloze(el.value).blanks[i];
+  if (!h) return;
+  const group = key === 'group' ? value : h.group;
+  const alts  = key === 'alt' ? value.replace(/[【】]/g, '').split(/[、､]/).map(s => s.trim()).filter(Boolean) : h.answers.slice(1);
+  el.setRangeText('【' + (group ? group + ':' : '') + [h.answers[0], ...alts].join('、') + '】', h.start, h.end);
+  renderCloze();
 }
 
 function onChoiceInput()  { onCorrectChange(); }
@@ -648,10 +751,8 @@ async function doSaveCore() {
   }
 
   // 画像URL: ファイル名だけならプレフィックスを付加
-  const imgInput = g('f-img').trim();
-  const image_url = imgInput
-    ? (imgInput.startsWith('http') ? imgInput : IMAGES_BASE + imgInput)
-    : '';
+  const image_url             = toImageUrl(g('f-img'));
+  const explanation_image_url = toImageUrl(g('f-exp-img'));
 
   const p = {
     action:      editingId ? 'updateQuestion' : 'addQuestion',
@@ -661,6 +762,7 @@ async function doSaveCore() {
     image_url,
     video_url:   g('f-vid').trim(),
     explanation: g('f-exp').trim(),
+    explanation_image_url,
     group_id:    g('f-gid').trim(),
   };
   if (editingId) p.id = editingId;
@@ -680,14 +782,19 @@ async function doSaveCore() {
     p.keyword_min = g('f-kmin') || '1';
     p.word        = g('f-word').trim();
     if (!p.answer) { toast('正解を入力してください', 'err'); return null; }
+  } else if (curType === 'cloze') {
+    if (parseCloze(question).blanks.length === 0) { toast('穴を1つ以上つくってください', 'err'); return null; }
   } else {
     p.answer = g('f-ans-self').trim();
     if (!p.answer) { toast('正解テキストを入力してください', 'err'); return null; }
   }
 
   try {
-    const url  = SCRIPT_URL + '?' + new URLSearchParams(p).toString();
-    const res  = await fetch(url);
+    // 穴埋めは文章が長くURLに入りきらないことがあるため、POSTで送る
+    const params = new URLSearchParams(p);
+    const res  = curType === 'cloze'
+      ? await fetch(SCRIPT_URL, { method: 'POST', body: params })
+      : await fetch(SCRIPT_URL + '?' + params.toString());
     const json = await res.json();
     if (!json.ok) throw new Error(json.error || 'unknown error');
     try { localStorage.removeItem('quiz_q_cache'); } catch(e) {}
@@ -736,7 +843,7 @@ async function doSave(mode) {
 //  Clear（問題フィールドのみ、基本情報は保持）
 // ──────────────────────────────────────────
 function clearQ() {
-  ['f-question','f-img','f-vid','f-exp','f-gid',
+  ['f-question','f-img','f-vid','f-exp','f-exp-img','f-gid',
    'f-ca','f-cb','f-cc','f-cd','f-ans-mcq',
    'f-ans-kw','f-keywords','f-word','f-ans-self'].forEach(id => {
     const el = document.getElementById(id);
@@ -744,6 +851,7 @@ function clearQ() {
   });
   document.getElementById('f-kmin').value = '1';
   document.querySelectorAll('input[name="rc"]').forEach(r => r.checked = false);
+  renderCloze();
   document.getElementById('f-question').focus();
 }
 
