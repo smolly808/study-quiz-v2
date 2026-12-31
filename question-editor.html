@@ -268,9 +268,9 @@
         <label class="lbl">画像ファイル名</label>
         <div class="img-row">
           <span class="img-prefix">/images/</span>
-          <input type="text" id="f-img" placeholder="ファイル名.jpg" autocomplete="off">
+          <input type="text" id="f-img" placeholder="ファイル名" autocomplete="off">
         </div>
-        <p class="hint">例: 九州海流.jpg　（フルURLで入力した場合はそのまま保存されます）</p>
+        <p class="hint">例: 九州海流　（.jpg や .png は省略できます。フルURLで入力した場合はそのまま保存されます）</p>
       </div>
       <div class="field">
         <label class="lbl">動画URL <span class="opt">（任意）</span></label>
@@ -352,9 +352,9 @@
       <label class="lbl">解説の画像ファイル名 <span class="opt">（任意）</span></label>
       <div class="img-row">
         <span class="img-prefix">/images/</span>
-        <input type="text" id="f-exp-img" placeholder="ファイル名.jpg" autocomplete="off">
+        <input type="text" id="f-exp-img" placeholder="ファイル名" autocomplete="off">
       </div>
-      <p class="hint">答えのあと、解説欄に表示されます</p>
+      <p class="hint">例: 中京機械　（.jpg や .png は省略できます）答えのあと、解説欄に表示されます</p>
     </div>
     <button class="btn-toggle" onclick="toggleExtra('ex-extra')">＋ グループID（任意）</button>
     <div class="extra-fields" id="ex-extra">
@@ -575,7 +575,9 @@ function filterList() {
 // ──────────────────────────────────────────
 function toImageUrl(input) {
   const v = input.trim();
-  return v ? (v.startsWith('http') ? v : IMAGES_BASE + v) : '';
+  // 拡張子のない名前はそのまま保存する（解答画面が .jpg や .png を順に探す）
+  if (!/\.[a-z0-9]{2,5}$/i.test(v)) return v;
+  return v.startsWith('http') ? v : IMAGES_BASE + v;
 }
 function toImageInput(url) {
   const v = String(url || '');
