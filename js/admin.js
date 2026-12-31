@@ -63,13 +63,43 @@ async function switchDashboardUser() {
   renderDashboard();
 }
 
+// ---- 穴埋め：進捗は空欄ごとに「長文のID_番号」で記録されるので、空欄1つ＝1問に分ける ----
+// 「1940年、日本は【A:ドイツ】・【A:イタリア】と…【ハワイ、真珠湾】」のような文を分解する
+//   【 】=空欄、「A:」「B:」=順番が逆でもよい組、「、」=別の正解の区切り
+function parseCloze(text) {
+  const parts = [], blanks = [];
+  let last = 0;
+  for (const m of text.matchAll(/【([^【】]*)】/g)) {
+    const g       = m[1].match(/^\s*([ABab\uFF21\uFF22\uFF41\uFF42])\s*[:：]/);
+    const answers = (g ? m[1].slice(g[0].length) : m[1]).split(/[、､]/).map(a => a.trim()).filter(Boolean);
+    if (answers.length === 0) continue; // 中身のない【 】はただの文字として扱う
+    parts.push(text.slice(last, m.index), blanks.length);
+    blanks.push({ answers, group: g ? g[1].normalize('NFKC').toUpperCase() : '' });
+    last = m.index + m[0].length;
+  }
+  parts.push(text.slice(last));
+  return { parts, blanks };
+}
+
+function expandCloze(questions) {
+  return questions.flatMap(q => {
+    if (!['cloze', '穴埋め'].includes(String(q.type || '').trim().toLowerCase())) return [q];
+    const { parts, blanks } = parseCloze(String(q.question || ''));
+    const no    = i => i < 20 ? String.fromCharCode(0x2460 + i) : `(${i + 1})`;
+    const plain = parts.map(p => typeof p === 'number' ? `（${no(p)}）` : p).join('');
+    return blanks.map((b, i) => ({
+      ...q, id: `${q.id}_${i + 1}`, question: `${no(i)}「${b.answers[0]}」 ${plain}`,
+    }));
+  });
+}
+
 // ---- Load ----
 async function loadQuestions() {
   const json = await apiFetch({});
-  allQuestions = (json.data || []).map(q => ({
+  allQuestions = expandCloze((json.data || []).map(q => ({
     ...q,
     id: Number(q.id) || 0
-  }));
+  })));
 }
 
 async function loadProgress() {

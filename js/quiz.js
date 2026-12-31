@@ -355,20 +355,59 @@ async function apiFetch(params) {
 const Q_CACHE_KEY = 'quiz_q_cache';
 const Q_CACHE_TTL = 60 * 60 * 1000; // 1時間
 
+// 「1940年、日本は【A:ドイツ】・【A:イタリア】と…【ハワイ、真珠湾】」のような文を分解する
+//   【 】=空欄、「A:」「B:」=順番が逆でもよい組、「、」=別の正解の区切り
+function parseCloze(text) {
+  const parts = [], blanks = [];
+  let last = 0;
+  for (const m of text.matchAll(/【([^【】]*)】/g)) {
+    const g       = m[1].match(/^\s*([ABab\uFF21\uFF22\uFF41\uFF42])\s*[:：]/);
+    const answers = (g ? m[1].slice(g[0].length) : m[1]).split(/[、､]/).map(a => a.trim()).filter(Boolean);
+    if (answers.length === 0) continue; // 中身のない【 】はただの文字として扱う
+    parts.push(text.slice(last, m.index), blanks.length);
+    blanks.push({ answers, group: g ? g[1].normalize('NFKC').toUpperCase() : '' });
+    last = m.index + m[0].length;
+  }
+  parts.push(text.slice(last));
+  return { parts, blanks };
+}
+
+function isClozeType(type) {
+  return ['cloze', '穴埋め'].includes(String(type || '').trim().toLowerCase());
+}
+function blankNo(i) {
+  return i < 20 ? String.fromCharCode(0x2460 + i) : `(${i + 1})`;
+}
+
+// 穴埋めの長文を「空欄1つ＝1問」に分ける。問題IDは「長文のID_空欄の番号」（例: 123_1）
+function expandCloze(questions) {
+  return questions.flatMap(q => {
+    if (!isClozeType(q.type)) return [q];
+    const cloze = parseCloze(String(q.question || ''));
+    const plain = cloze.parts.map(p => typeof p === 'number' ? `（${blankNo(p)}）` : p).join('');
+    return cloze.blanks.map((b, i) => ({
+      ...q, type: 'cloze', id: `${q.id}_${i + 1}`,
+      question: `${blankNo(i)} ${plain}`, answer: b.answers[0],
+      _srcId: q.id, _blank: i, _cloze: cloze,
+    }));
+  });
+}
+
 async function loadQuestions() {
   try {
     const raw = localStorage.getItem(Q_CACHE_KEY);
     if (raw) {
       const { ts, data } = JSON.parse(raw);
       if (Date.now() - ts < Q_CACHE_TTL) {
-        allQuestions = data;
+        allQuestions = expandCloze(data);
         return;
       }
     }
   } catch(e) {}
   const json = await apiFetch({});
-  allQuestions = (json.data || []).map((q, i) => ({ ...q, id: Number(q.id) || 0, _idx: i }));
-  try { localStorage.setItem(Q_CACHE_KEY, JSON.stringify({ ts: Date.now(), data: allQuestions })); } catch(e) {}
+  const data = (json.data || []).map((q, i) => ({ ...q, id: Number(q.id) || 0, _idx: i }));
+  allQuestions = expandCloze(data);
+  try { localStorage.setItem(Q_CACHE_KEY, JSON.stringify({ ts: Date.now(), data })); } catch(e) {}
 }
 
 async function reloadQuestions() {
@@ -583,7 +622,7 @@ function getFilteredQuestions() {
     if (subject && q.subject   !== subject)  return false;
     if (unit    && q.unit_big  !== unit)     return false;
     if (section && q.unit_section !== section) return false;
-    const id = Number(q.id);
+    const id = Number(q._srcId ?? q.id); // 穴埋めは長文のIDで絞り込む
     if (!isNaN(id) && (id < from || id > to)) return false;
     return true;
   });
@@ -913,7 +952,7 @@ function startRecommendedTrial() {
     sessionQs = buildSequentialWithPosition(questions, pos, rec.limit);
   } else {
     // グループ問題で上限を超えた分は切り落とす
-    sessionQs = buildSession(questions, rec.mode, rec.limit).slice(0, rec.limit);
+    sessionQs = limitUnits(splitClozeRuns(buildSession(questions, rec.mode, rec.limit)), rec.limit, true);
   }
   currentIdx     = 0;
   sessionResults = [];
@@ -1004,7 +1043,7 @@ function updateSectionProgress() {
 
   const sectionQs = allQuestions
     .filter(q => q.unit_section === section)
-    .sort((a, b) => a.id - b.id);
+    .sort((a, b) => (a._srcId ?? a.id) - (b._srcId ?? b.id) || (a._blank || 0) - (b._blank || 0));
 
   if (sectionQs.length === 0) {
     wrap.style.display = 'none';
@@ -1051,12 +1090,16 @@ function updateSectionProgress() {
 function buildSession(questions, mode, limit) {
   const groupMap   = {};
   const singletons = [];
+  const clozeMap   = new Map(); // 穴埋めは、同じ長文の空欄を1かたまりにする
 
   questions.forEach(q => {
     const gId = String(q.group_id || '').trim();
     if (gId && gId !== '' && gId !== '0') {
       if (!groupMap[gId]) groupMap[gId] = [];
       groupMap[gId].push(q);
+    } else if (q._cloze) {
+      if (!clozeMap.has(q._srcId)) clozeMap.set(q._srcId, []);
+      clozeMap.get(q._srcId).push(q);
     } else {
       singletons.push(q);
     }
@@ -1068,6 +1111,7 @@ function buildSession(questions, mode, limit) {
 
   const units = [
     ...singletons.map(q => [q]),
+    ...clozeMap.values(),
     ...Object.values(groupMap)
   ];
 
@@ -1145,8 +1189,14 @@ function buildSequentialWithPosition(questions, position, limit) {
   );
 
   // 未出題問題（出題回数0）を先頭に固定
-  const unasked    = sorted.filter(q => { const p = progressMap[String(q.id)]; return !p || (p.correct + p.wrong) === 0; });
+  // （穴埋めは、未出題の空欄が1つでもあれば長文ごと出す）
+  const isUnasked  = q => { const p = progressMap[String(q.id)]; return !p || (p.correct + p.wrong) === 0; };
+  const unasked    = splitClozeRuns(sorted).filter(u => u.some(isUnasked)).flat();
   const unaskedIds = new Set(unasked.map(q => String(q.id)));
+
+  // 長文の途中からは始めない
+  position %= n;
+  while (position > 0 && isSameClozeRun(sorted[position - 1], sorted[position])) position--;
 
   // 通常の順番通りリスト（未出題は除外、position の続きから）
   const ordered = [];
@@ -1156,7 +1206,7 @@ function buildSequentialWithPosition(questions, position, limit) {
   }
 
   // 未出題を先頭 + 残りを順番通りで limit 問まで
-  return [...unasked, ...ordered].slice(0, Math.min(limit, n));
+  return limitUnits(splitClozeRuns([...unasked, ...ordered]), Math.min(limit, n), false);
 }
 
 // ---- Start Quiz ----
@@ -1201,7 +1251,11 @@ function renderQuestion() {
   const badgeBase = [q.subject, q.unit_section].filter(Boolean).join(' › ');
   document.getElementById('question-badge').textContent = badgeBase;
   document.getElementById('retry-banner').style.display = q._isRetry ? 'block' : 'none';
-  document.getElementById('question-text').textContent  = q.question || '';
+  if (currentIdx === 0) clozeLog = {};
+  if (!isSameClozeRun(sessionQs[currentIdx - 1], q)) clozeMsg = { text: '', cls: '' };
+  document.getElementById('question-text').classList.toggle('cloze-text', !!q._cloze);
+  if (q._cloze) renderClozeText();
+  else document.getElementById('question-text').textContent = q.question || '';
 
   // 出題数・正解数の表示
   const statsEl = document.getElementById('q-stats');
@@ -1219,6 +1273,9 @@ function renderQuestion() {
   const imgEl = document.getElementById('question-img');
   if (q.image_url) { imgEl.src = q.image_url; imgEl.style.display = 'block'; }
   else             { imgEl.style.display = 'none'; }
+
+  // 解説の画像は、答えたときにすぐ出るよう先に読み込んでおく
+  if (q.explanation_image_url) new Image().src = q.explanation_image_url;
 
   const videoBtn = document.getElementById('question-video-btn');
   if (q.video_url) { videoBtn.href = q.video_url; videoBtn.style.display = 'block'; }
@@ -1246,12 +1303,13 @@ function renderQuestion() {
       <button class="btn-show-answer" onclick="showSelfAnswer()">答えを見る 👀</button>`;
 
   } else {
+    const isCloze = !!q._cloze;
     // ---- キーワード入力 ----
     const kMin = Number(q.keyword_min) || 1;
     const placeholder = kMin > 1
       ? `${kMin}つの答えをスペースで区切って入力…`
       : 'こたえを入力…';
-    const words = (q.word || '').trim().split(/\s+/).filter(Boolean);
+    const words = (isCloze ? '' : q.word || '').trim().split(/\s+/).filter(Boolean);
     const wordChipsHtml = words.length > 0 ? `
       <div class="word-chips" id="word-chips">
         ${words.map(w => `<button class="word-chip" data-word="${w}" onclick="toggleWordChip(this)">${w}</button>`).join('')}
@@ -1259,7 +1317,7 @@ function renderQuestion() {
 
     // 仮想キーボード（english × keyword × word空白 のとき表示）
     const showVkb = String(q.subject || '').toLowerCase() === 'english'
-                 && qType === 'keyword'
+                 && (qType === 'keyword' || isCloze)
                  && words.length === 0;
     const vkbRows = [
       ['q','w','e','r','t','y','u','i','o','p'],
@@ -1286,17 +1344,25 @@ function renderQuestion() {
 
     area.innerHTML = `
       <div class="keyword-wrap">
+        ${isCloze ? `<p id="cloze-msg" class="cloze-msg" role="status"></p>
+        <label class="cloze-ask" for="keyword-input">${blankNo(q._blank)}に入ることばは？</label>` : ''}
         <input type="text" id="keyword-input"
                placeholder="${placeholder}"
                autocomplete="off" autocorrect="off"
                autocapitalize="off" spellcheck="false"
                ${showVkb ? 'readonly' : ''}
-               onkeydown="if(event.key==='Enter')submitKeyword()">
-        <button class="btn-answer" onclick="submitKeyword()">こたえる</button>
+               onkeydown="${isCloze
+                 ? `if(event.key==='Enter'&&!event.isComposing&&event.keyCode!==229)submitCloze()`
+                 : `if(event.key==='Enter')submitKeyword()`}">
+        <button class="btn-answer" onclick="${isCloze ? 'submitCloze()' : 'submitKeyword()'}">こたえる</button>
       </div>
       ${wordChipsHtml}
       ${vkbHtml}`;
-    if (!showVkb) setTimeout(() => document.getElementById('keyword-input')?.focus(), 50);
+    if (isCloze) renderClozeMsg();
+    // 続きの空欄ではすぐにフォーカスし、スマホのキーボードを閉じさせない
+    if (isCloze && !showVkb && isSameClozeRun(sessionQs[currentIdx - 1], q)) {
+      document.getElementById('keyword-input').focus();
+    } else if (!showVkb) setTimeout(() => document.getElementById('keyword-input')?.focus(), 50);
   }
 }
 
@@ -1405,6 +1471,198 @@ function submitKeyword() {
   showFeedback(isCorrect, q, input);
 }
 
+// ================================================================
+//  穴埋め（cloze）：空欄1つが1問。同じ長文の空欄が続くあいだは1つの画面で①から順に答える
+// ================================================================
+let clozeLog = {};              // { sessionQsの番号: { ok, input } }
+let clozeMsg = { text: '', cls: '' };
+
+function isSameClozeRun(a, b) {
+  return !!a && !!b && !!a._cloze && !!b._cloze && a._srcId === b._srcId
+      && a._blank < b._blank && !!a._isRetry === !!b._isRetry;
+}
+
+// idx の問題を含む「同じ長文の空欄が続く範囲」の番号リスト
+function getClozeRun(idx) {
+  let from = idx, to = idx;
+  while (isSameClozeRun(sessionQs[from - 1], sessionQs[from])) from--;
+  while (isSameClozeRun(sessionQs[to], sessionQs[to + 1])) to++;
+  return Array.from({ length: to - from + 1 }, (_, i) => from + i);
+}
+
+// 出題の区切り：同じ長文の空欄は続けて出すため1かたまりにする
+function splitClozeRuns(qs) {
+  const units = [];
+  qs.forEach((q, i) => {
+    if (i > 0 && isSameClozeRun(qs[i - 1], q)) units[units.length - 1].push(q);
+    else units.push([q]);
+  });
+  return units;
+}
+
+// limit 問に収める。長文は途中で切らず、半分以上が収まるときだけ入れる
+function limitUnits(units, limit, skipLong) {
+  const out = [];
+  for (const u of units) {
+    if (out.length && out.length + u.length / 2 > limit) {
+      if (skipLong) continue;
+      break;
+    }
+    out.push(...u);
+  }
+  return out;
+}
+
+function normCloze(s) {
+  return String(s).normalize('NFKC').replace(/\s/g, '').toLowerCase();
+}
+function findClozeAnswer(blank, input) {
+  return blank.answers.find(a => normCloze(a) === normCloze(input));
+}
+
+// 入力をそれぞれ別の空欄の答えに割り当てる。できなければ null
+function assignCloze(inputs, members, blanks) {
+  if (inputs.length === 0) return [];
+  for (const m of members) {
+    if (findClozeAnswer(blanks[m], inputs[0]) === undefined) continue;
+    const rest = assignCloze(inputs.slice(1), members.filter(x => x !== m), blanks);
+    if (rest) return [m, ...rest];
+  }
+  return null;
+}
+
+// 空欄（sessionQs の番号）と同じ組で、今まとめて答えている空欄の番号リスト
+function getClozeMates(idx) {
+  const q = sessionQs[idx];
+  const group = q._cloze.blanks[q._blank].group;
+  if (!group) return [idx];
+  return getClozeRun(idx).filter(i => q._cloze.blanks[sessionQs[i]._blank].group === group);
+}
+
+// 空欄に表示することば。{ text, state } state: ok / ng / wait（組の答え待ち）/ now / yet
+function getClozeCell(idx) {
+  const q = sessionQs[idx], blanks = q._cloze.blanks, no = blankNo(q._blank);
+  const log = clozeLog[idx];
+  if (!log) return { text: no, state: idx === currentIdx ? 'now' : 'yet' };
+
+  const mates   = getClozeMates(idx);
+  const members = mates.map(i => sessionQs[i]._blank);
+  const oks     = mates.filter(i => clozeLog[i] && clozeLog[i].ok);
+  const used    = assignCloze(oks.map(i => clozeLog[i].input), members, blanks) || [];
+  if (log.ok) return { text: findClozeAnswer(blanks[used[oks.indexOf(idx)]], log.input), state: 'ok' };
+  if (mates.some(i => !clozeLog[i])) return { text: `${no} ×`, state: 'wait' };
+
+  const left = members.filter(m => !used.includes(m));
+  const ngs  = mates.filter(i => !clozeLog[i].ok);
+  return { text: blanks[left[ngs.indexOf(idx)]].answers[0], state: 'ng' };
+}
+
+// 長文を表示する。今回きかない空欄には、正しいことばを入れておく
+function renderClozeText() {
+  const q  = sessionQs[currentIdx];
+  const el = document.getElementById('question-text');
+  const cells = {};
+  getClozeRun(currentIdx).forEach(i => { cells[sessionQs[i]._blank] = getClozeCell(i); });
+  el.textContent = '';
+  let nowEl = null;
+  q._cloze.parts.forEach(p => {
+    if (typeof p === 'string') { el.append(p); return; }
+    const c = cells[p] || { text: q._cloze.blanks[p].answers[0], state: 'given' };
+    const span = document.createElement('span');
+    span.className   = 'cz cz-' + c.state;
+    span.textContent = c.text;
+    if (p === q._blank) nowEl = span;
+    el.append(span);
+  });
+  // 長い文でも、今の空欄が見える位置に動かす
+  if (nowEl) el.scrollTop = Math.max(0, nowEl.offsetTop - el.clientHeight / 2);
+}
+
+function renderClozeMsg() {
+  const el = document.getElementById('cloze-msg');
+  if (!el) return;
+  el.textContent = clozeMsg.text;
+  el.className   = 'cloze-msg ' + clozeMsg.cls;
+}
+
+function submitCloze() {
+  if (answered) return;
+  const inputEl = document.getElementById('keyword-input');
+  const input   = (inputEl?.value || '').trim();
+  if (!input) return;
+
+  const idx = currentIdx, q = sessionQs[idx], blanks = q._cloze.blanks, no = blankNo(q._blank);
+  const mates   = getClozeMates(idx);
+  const members = mates.map(i => sessionQs[i]._blank);
+  const before  = mates.filter(i => clozeLog[i] && clozeLog[i].ok).map(i => clozeLog[i].input);
+  const isCorrect = assignCloze([...before, input], members, blanks) !== null;
+
+  // 同じ組でもう使ったことば → まちがいにせず、入れ直してもらう
+  const group = blanks[q._blank].group;
+  if (!isCorrect && group && blanks.some(b => b.group === group && findClozeAnswer(b, input) !== undefined)) {
+    clozeMsg = { text: 'そのことばはもう使ったよ。別のことばを入れてね。', cls: 'dup' };
+    renderClozeMsg();
+    inputEl.value = '';
+    if (!inputEl.readOnly) inputEl.focus();
+    return;
+  }
+
+  answered = true;
+  clozeLog[idx] = { ok: isCorrect, input };
+  const run = getClozeRun(idx);
+
+  if (idx !== run[run.length - 1]) {
+    // まだ空欄が残っている → 結果をその場で出して次の空欄へ
+    const cell = getClozeCell(idx);
+    clozeMsg = isCorrect
+      ? { text: `${no} せいかい！`, cls: 'ok' }
+      : { text: cell.state === 'wait'
+            ? `${no} ざんねん… 正解は、組の答えがそろってから出るよ`
+            : `${no} ざんねん… 正解は「${cell.text}」`, cls: 'ng' };
+    recordAnswer(isCorrect, q, input);
+    nextQuestion();
+    return;
+  }
+
+  // 最後の空欄 → いつもの結果画面（解説もここで出す）
+  renderClozeText();
+  inputEl.disabled = true;
+  document.querySelectorAll('.btn-answer, .vkb-key').forEach(b => b.disabled = true);
+  showFeedback(isCorrect, q, input);
+
+  const okCount = run.filter(i => clozeLog[i].ok).length;
+  const allOk   = okCount === run.length;
+  if (run.length > 1) {
+    document.getElementById('fb-icon').textContent  = allOk ? '⭕' : okCount > 0 ? '🔺' : '❌';
+    document.getElementById('fb-title').textContent = `${run.length}つ中${okCount}つ せいかい`;
+    document.getElementById('fb-title').className   = 'feedback-title ' + (allOk ? 'correct' : 'wrong');
+  }
+  document.getElementById('fb-answer').textContent = run.map(i => {
+    const cell = getClozeCell(i), log = clozeLog[i];
+    return `${blankNo(sessionQs[i]._blank)} ${log.ok ? '⭕' : '❌'} ${cell.text}`
+         + (log.ok ? '' : `（あなたの答え：${log.input}）`);
+  }).join('\n');
+}
+
+// ---- 解説（文字と画像）を表示 ----
+function showExplanation(q) {
+  const wrap  = document.getElementById('fb-explanation-wrap');
+  const imgEl = document.getElementById('fb-explanation-img');
+  const url   = String(q.explanation_image_url || '').trim();
+
+  document.getElementById('fb-explanation').textContent = q.explanation || '';
+  wrap.style.display = (q.explanation || (url && imgEl)) ? 'block' : 'none';
+  if (!imgEl) return;
+
+  // 画像を読み込めないときは画像を隠し、解説の文字もなければ欄ごと隠す
+  imgEl.onerror = () => {
+    imgEl.style.display = 'none';
+    if (!q.explanation) wrap.style.display = 'none';
+  };
+  if (url) { imgEl.src = url; imgEl.style.display = 'block'; }
+  else     { imgEl.removeAttribute('src'); imgEl.style.display = 'none'; }
+}
+
 // ---- Submit: Self（答えを見る） ----
 function showSelfAnswer() {
   const q = sessionQs[currentIdx];
@@ -1415,8 +1673,7 @@ function showSelfAnswer() {
   document.getElementById('fb-title').className   = 'feedback-title';
   document.getElementById('fb-answer').textContent = q.answer || '';
 
-  document.getElementById('fb-explanation').textContent = q.explanation || '';
-  document.getElementById('fb-explanation-wrap').style.display = q.explanation ? 'block' : 'none';
+  showExplanation(q);
 
   // 自己採点ボタンを表示、通常の「つぎへ」を隠す
   document.getElementById('btn-next').style.display        = 'none';
@@ -1456,8 +1713,8 @@ function submitSelf(isCorrect) {
   }
 }
 
-// ---- Feedback（mcq / keyword用） ----
-function showFeedback(isCorrect, q, userAnswer) {
+// ---- 正誤を記録（進捗・連続正解） ----
+function recordAnswer(isCorrect, q, userAnswer) {
   if (!q._isRetry) {
     sessionResults.push({ questionId: String(q.id), correct: isCorrect });
     if (!isGeniusTrialSession) {
@@ -1475,6 +1732,11 @@ function showFeedback(isCorrect, q, userAnswer) {
   } else {
     if (isCorrect) playCorrectSound();
   }
+}
+
+// ---- Feedback（mcq / keyword / 穴埋めの最後の空欄用） ----
+function showFeedback(isCorrect, q, userAnswer) {
+  recordAnswer(isCorrect, q, userAnswer);
 
   document.getElementById('fb-icon').textContent  = isCorrect ? '⭕' : '❌';
   document.getElementById('fb-icon').style.fontSize = '56px';
@@ -1482,8 +1744,7 @@ function showFeedback(isCorrect, q, userAnswer) {
   document.getElementById('fb-title').className   = 'feedback-title ' + (isCorrect ? 'correct' : 'wrong');
   document.getElementById('fb-answer').textContent = q.answer || '';
 
-  document.getElementById('fb-explanation').textContent = q.explanation || '';
-  document.getElementById('fb-explanation-wrap').style.display = q.explanation ? 'block' : 'none';
+  showExplanation(q);
 
   document.getElementById('self-grade-btns').style.display = 'none';
   document.getElementById('btn-next').style.display        = 'block';
@@ -1517,7 +1778,10 @@ function buildRetryQuestions() {
     return a.sheetIdx - b.sheetIdx;
   });
 
-  return candidates.slice(0, RETRY_MAX).map(({ q }) => ({ ...q, _isRetry: true }));
+  // 同じ長文の空欄は、まとめて番号順に出す
+  const picked  = candidates.slice(0, RETRY_MAX).map(({ q }) => ({ ...q, _isRetry: true }));
+  const firstAt = q => picked.findIndex(x => q._cloze ? x._srcId === q._srcId : x === q);
+  return picked.slice().sort((a, b) => firstAt(a) - firstAt(b) || (a._blank || 0) - (b._blank || 0));
 }
 
 // おすすめトライアル用：「出題済み＋復習予定」が合計問題数に達したら true
@@ -1525,7 +1789,11 @@ function buildRetryQuestions() {
 function isTrialQuotaReached() {
   if (!isRecommendedTrialSession || isGeniusTrialSession || retryStartIdx !== -1) return false;
   const wrongCount = new Set(sessionResults.filter(r => !r.correct).map(r => r.questionId)).size;
-  return currentIdx + Math.min(wrongCount, RETRY_MAX) >= TRIAL_TOTAL_LIMIT;
+  const next = sessionQs[currentIdx];
+  if (isSameClozeRun(sessionQs[currentIdx - 1], next)) return false; // 長文の途中では打ち切らない
+  // 次が長文のときは、半分以上が収まるなら出す
+  const nextLen = next ? getClozeRun(currentIdx).length : 1;
+  return currentIdx + Math.min(wrongCount, RETRY_MAX) + nextLen / 2 > TRIAL_TOTAL_LIMIT;
 }
 
 function nextQuestion() {
@@ -1835,7 +2103,7 @@ function showResultScreen() {
 }
 
 function retryQuiz() {
-  sessionQs      = [...sessionQs].sort(() => Math.random() - 0.5);
+  sessionQs      = splitClozeRuns(sessionQs).sort(() => Math.random() - 0.5).flat();
   currentIdx     = 0;
   sessionResults = [];
   showScreen('quiz');
