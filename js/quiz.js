@@ -1337,7 +1337,7 @@ function renderQuestion() {
     const placeholder = kMin > 1
       ? `${kMin}つの答えをスペースで区切って入力…`
       : 'こたえを入力…';
-    const words = (isCloze ? '' : q.word || '').trim().split(/\s+/).filter(Boolean);
+    const words = String(q.word || '').trim().split(/\s+/).filter(Boolean);
     const wordChipsHtml = words.length > 0 ? `
       <div class="word-chips" id="word-chips">
         ${words.map(w => `<button class="word-chip" data-word="${w}" onclick="toggleWordChip(this)">${w}</button>`).join('')}
@@ -1388,7 +1388,10 @@ function renderQuestion() {
       ${vkbHtml}`;
     if (isCloze) renderClozeMsg();
     // 続きの空欄ではすぐにフォーカスし、スマホのキーボードを閉じさせない
-    if (isCloze && !showVkb && isSameClozeRun(sessionQs[currentIdx - 1], q)) {
+    // （ことばボタンがあるときは、キーボードで隠れないようフォーカスしない）
+    if (isCloze && words.length > 0) {
+      // フォーカスしない
+    } else if (isCloze && !showVkb && isSameClozeRun(sessionQs[currentIdx - 1], q)) {
       document.getElementById('keyword-input').focus();
     } else if (!showVkb) setTimeout(() => document.getElementById('keyword-input')?.focus(), 50);
   }
@@ -1631,7 +1634,9 @@ function submitCloze() {
     clozeMsg = { text: 'そのことばはもう使ったよ。別のことばを入れてね。', cls: 'dup' };
     renderClozeMsg();
     inputEl.value = '';
-    if (!inputEl.readOnly) inputEl.focus();
+    const chips = document.querySelectorAll('.word-chip');
+    chips.forEach(b => b.classList.remove('word-chip-selected'));
+    if (!inputEl.readOnly && chips.length === 0) inputEl.focus();
     return;
   }
 
@@ -1655,7 +1660,7 @@ function submitCloze() {
   // 最後の空欄 → いつもの結果画面（解説もここで出す）
   renderClozeText();
   inputEl.disabled = true;
-  document.querySelectorAll('.btn-answer, .vkb-key').forEach(b => b.disabled = true);
+  document.querySelectorAll('.btn-answer, .vkb-key, .word-chip').forEach(b => b.disabled = true);
   showFeedback(isCorrect, q, input);
 
   const okCount = run.filter(i => clozeLog[i].ok).length;
